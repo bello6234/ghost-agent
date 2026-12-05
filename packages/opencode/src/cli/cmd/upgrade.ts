@@ -6,7 +6,7 @@ import { InstallationVersion } from "@ghost-ai/core/installation/version"
 
 export const UpgradeCommand = {
   command: "upgrade [target]",
-  describe: "upgrade opencode to the latest or a specific version",
+  describe: "upgrade ghost (disabled: Ghost does not update from upstream)",
   builder: (yargs: Argv) => {
     return yargs
       .positional("target", {
@@ -25,6 +25,10 @@ export const UpgradeCommand = {
       })
   },
   handler: async (args: { target?: string; method?: string; major?: boolean }) => {
+    if (!Installation.UPSTREAM_UPDATES) {
+      prompts.log.error("Ghost does not update from upstream. Rebuild from https://github.com/bello6234/ghost-agent")
+      return
+    }
     UI.empty()
     UI.println(UI.logo("  "))
     UI.empty()
