@@ -78,7 +78,7 @@ export const PrCommand = effectCmd({
 
     const code = yield* Effect.promise(
       () =>
-        Process.spawn(["opencode"], {
+        Process.spawn(["ghost"], {
           stdin: "inherit",
           stdout: "inherit",
           stderr: "inherit",
