@@ -115,6 +115,8 @@ const MAJOR_INSTALL: Partial<Record<Method, { remove: string[]; install: string[
   },
 }
 
+// Ghost never contacts upstream (npm opencode-ai, opencode.ai install scripts, brew tap) to update itself.
+export const UPSTREAM_UPDATES: boolean = false
 export const MAJOR_INSTRUCTIONS = "https://opencode.ai/v2/docs"
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/Installation") {}
@@ -203,6 +205,10 @@ const layer: Layer.Layer<Service, never, HttpClient.HttpClient | AppProcess.Serv
     )
 
     const majorUpgrade = Effect.fnUntraced(function* (m: Method) {
+      if (!UPSTREAM_UPDATES)
+        return yield* new UpgradeFailedError({
+            stderr: "Ghost does not update from upstream. Rebuild from https://github.com/bello6234/ghost-agent instead.",
+          })
       if (m === "curl") {
         // The V2 installer writes to the same ~/.opencode/bin/opencode path, replacing V1 in place.
         const response = yield* httpOk
@@ -310,6 +316,7 @@ const layer: Layer.Layer<Service, never, HttpClient.HttpClient | AppProcess.Serv
       // Reports the installed version when there's no OpenCode 1 update this install method can deliver,
       // so callers offer OpenCode 2 through the major upgrade instead.
       latest: Effect.fn("Installation.latest")(function* (installMethod?: Method) {
+        if (!UPSTREAM_UPDATES) return InstallationVersion
         const method = installMethod || (yield* result.method())
         // Homebrew Core's opencode formula is OpenCode 2, so `brew upgrade` can't deliver an OpenCode 1 update.
         if (method === "brew" && !(yield* getBrewFormula()).includes("/")) return InstallationVersion
@@ -321,6 +328,10 @@ const layer: Layer.Layer<Service, never, HttpClient.HttpClient | AppProcess.Serv
         }).pipe(Effect.timeout("10 seconds"))
       }, Effect.orDie),
       upgrade: Effect.fn("Installation.upgrade")(function* (m: Method, target: string) {
+        if (!UPSTREAM_UPDATES)
+          return yield* new UpgradeFailedError({
+            stderr: "Ghost does not update from upstream. Rebuild from https://github.com/bello6234/ghost-agent instead.",
+          })
         if (semver.valid(target) && semver.major(target) >= 2)
           return yield* new UpgradeFailedError({
             stderr: `OpenCode ${target} is OpenCode 2. Upgrade with \`opencode upgrade --major\` or see ${MAJOR_INSTRUCTIONS}`,
