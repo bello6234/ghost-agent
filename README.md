@@ -8,6 +8,10 @@ Ghost is a fork of [OpenCode](https://github.com/anomalyco/opencode) (originally
 
 Work in progress rebrand. Prebuilt Termux binaries and install instructions are not published yet.
 
+## Links
+
+- Issues: https://github.com/bello6234/ghost-agent/issues
+
 ## Configuration
 
 Ghost reads `ghost.json` / `ghost.jsonc` and a `.ghost/` directory (agents, commands, skills, plugins, tools, themes).
