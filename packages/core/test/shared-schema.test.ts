@@ -1,35 +1,35 @@
 import { expect, test } from "bun:test"
 import { Schema } from "effect"
-import { AgentV2 } from "@opencode-ai/core/agent"
-import { ModelV2 } from "@opencode-ai/core/model"
-import { SessionV2 } from "@opencode-ai/core/session"
-import { Agent } from "@opencode-ai/schema/agent"
-import { Location } from "@opencode-ai/schema/location"
-import { Model } from "@opencode-ai/schema/model"
-import { AgentAttachment, FileAttachment, Prompt, Source } from "@opencode-ai/schema/prompt"
-import { Provider } from "@opencode-ai/schema/provider"
-import { Project } from "@opencode-ai/schema/project"
-import { ProjectDirectories } from "@opencode-ai/schema/project-directories"
-import { PermissionV1 } from "@opencode-ai/schema/permission-v1"
-import { Session } from "@opencode-ai/schema/session"
-import { SessionInput } from "@opencode-ai/schema/session-input"
-import { SessionMessage } from "@opencode-ai/schema/session-message"
-import { Workspace } from "@opencode-ai/schema/workspace"
-import { Command } from "@opencode-ai/schema/command"
-import { Connection } from "@opencode-ai/schema/connection"
-import { Credential } from "@opencode-ai/schema/credential"
-import { FileSystem } from "@opencode-ai/schema/filesystem"
-import { Integration } from "@opencode-ai/schema/integration"
-import { LLM } from "@opencode-ai/schema/llm"
-import { Permission } from "@opencode-ai/schema/permission"
-import { Plugin } from "@opencode-ai/schema/plugin"
-import { Pty } from "@opencode-ai/schema/pty"
-import { Reference } from "@opencode-ai/schema/reference"
-import { SessionTodo } from "@opencode-ai/schema/session-todo"
-import { Skill } from "@opencode-ai/schema/skill"
-import { AbsolutePath, DateTimeUtcFromMillis, optional, statics } from "@opencode-ai/schema/schema"
-import { ProviderV2 } from "@opencode-ai/core/provider"
-import { PluginV2 } from "@opencode-ai/core/plugin"
+import { AgentV2 } from "@ghost-ai/core/agent"
+import { ModelV2 } from "@ghost-ai/core/model"
+import { SessionV2 } from "@ghost-ai/core/session"
+import { Agent } from "@ghost-ai/schema/agent"
+import { Location } from "@ghost-ai/schema/location"
+import { Model } from "@ghost-ai/schema/model"
+import { AgentAttachment, FileAttachment, Prompt, Source } from "@ghost-ai/schema/prompt"
+import { Provider } from "@ghost-ai/schema/provider"
+import { Project } from "@ghost-ai/schema/project"
+import { ProjectDirectories } from "@ghost-ai/schema/project-directories"
+import { PermissionV1 } from "@ghost-ai/schema/permission-v1"
+import { Session } from "@ghost-ai/schema/session"
+import { SessionInput } from "@ghost-ai/schema/session-input"
+import { SessionMessage } from "@ghost-ai/schema/session-message"
+import { Workspace } from "@ghost-ai/schema/workspace"
+import { Command } from "@ghost-ai/schema/command"
+import { Connection } from "@ghost-ai/schema/connection"
+import { Credential } from "@ghost-ai/schema/credential"
+import { FileSystem } from "@ghost-ai/schema/filesystem"
+import { Integration } from "@ghost-ai/schema/integration"
+import { LLM } from "@ghost-ai/schema/llm"
+import { Permission } from "@ghost-ai/schema/permission"
+import { Plugin } from "@ghost-ai/schema/plugin"
+import { Pty } from "@ghost-ai/schema/pty"
+import { Reference } from "@ghost-ai/schema/reference"
+import { SessionTodo } from "@ghost-ai/schema/session-todo"
+import { Skill } from "@ghost-ai/schema/skill"
+import { AbsolutePath, DateTimeUtcFromMillis, optional, statics } from "@ghost-ai/schema/schema"
+import { ProviderV2 } from "@ghost-ai/core/provider"
+import { PluginV2 } from "@ghost-ai/core/plugin"
 
 test("Core reuses the canonical shared schemas", async () => {
   const [
@@ -55,27 +55,27 @@ test("Core reuses the canonical shared schemas", async () => {
     coreSchema,
     coreWorkspace,
   ] = await Promise.all([
-    import("@opencode-ai/core/command"),
-    import("@opencode-ai/core/integration/connection"),
-    import("@opencode-ai/core/credential"),
-    import("@opencode-ai/core/filesystem"),
-    import("@opencode-ai/core/integration"),
-    import("@opencode-ai/core/location"),
-    import("@opencode-ai/llm"),
-    import("@opencode-ai/core/permission"),
-    import("@opencode-ai/core/v1/permission"),
-    import("@opencode-ai/core/project/copy"),
-    import("@opencode-ai/core/pty"),
-    import("@opencode-ai/core/project/schema"),
-    import("@opencode-ai/core/reference"),
-    import("@opencode-ai/core/session/input"),
-    import("@opencode-ai/core/session/message"),
-    import("@opencode-ai/core/session/todo"),
-    import("@opencode-ai/core/session/prompt"),
-    import("@opencode-ai/core/skill"),
-    import("@opencode-ai/core/v2-schema"),
-    import("@opencode-ai/core/schema"),
-    import("@opencode-ai/core/workspace"),
+    import("@ghost-ai/core/command"),
+    import("@ghost-ai/core/integration/connection"),
+    import("@ghost-ai/core/credential"),
+    import("@ghost-ai/core/filesystem"),
+    import("@ghost-ai/core/integration"),
+    import("@ghost-ai/core/location"),
+    import("@ghost-ai/llm"),
+    import("@ghost-ai/core/permission"),
+    import("@ghost-ai/core/v1/permission"),
+    import("@ghost-ai/core/project/copy"),
+    import("@ghost-ai/core/pty"),
+    import("@ghost-ai/core/project/schema"),
+    import("@ghost-ai/core/reference"),
+    import("@ghost-ai/core/session/input"),
+    import("@ghost-ai/core/session/message"),
+    import("@ghost-ai/core/session/todo"),
+    import("@ghost-ai/core/session/prompt"),
+    import("@ghost-ai/core/skill"),
+    import("@ghost-ai/core/v2-schema"),
+    import("@ghost-ai/core/schema"),
+    import("@ghost-ai/core/workspace"),
   ])
 
   const schemas = [

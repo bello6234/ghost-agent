@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
-  "name": "@opencode-ai/stats-core",
+  "name": "@ghost-ai/stats-core",
   "version": "1.19.3",
   "private": true,
   "type": "module",

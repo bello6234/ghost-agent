@@ -1,11 +1,11 @@
 import { type ComponentProps, createMemo, Show, splitProps } from "solid-js"
 import { createStore } from "solid-js/store"
-import { Card, CardDescription } from "@opencode-ai/ui/card"
-import { Collapsible } from "@opencode-ai/ui/collapsible"
-import { Icon } from "@opencode-ai/ui/icon"
-import { IconButton } from "@opencode-ai/ui/icon-button"
-import { Tooltip } from "@opencode-ai/ui/tooltip"
-import { useI18n } from "@opencode-ai/ui/context/i18n"
+import { Card, CardDescription } from "@ghost-ai/ui/card"
+import { Collapsible } from "@ghost-ai/ui/collapsible"
+import { Icon } from "@ghost-ai/ui/icon"
+import { IconButton } from "@ghost-ai/ui/icon-button"
+import { Tooltip } from "@ghost-ai/ui/tooltip"
+import { useI18n } from "@ghost-ai/ui/context/i18n"
 
 export interface ToolErrorCardProps extends Omit<ComponentProps<typeof Card>, "children" | "variant"> {
   tool: string
