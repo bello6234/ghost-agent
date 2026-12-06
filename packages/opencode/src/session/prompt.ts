@@ -505,19 +505,13 @@ const layer = Layer.effect(
               ...(directive.args.timeoutMs !== undefined ? { timeoutMs: directive.args.timeoutMs } : {}),
             }
 
-      let part: SessionV1.ToolPart = yield* sessions.updatePart({
+      let part: SessionV1.TextPart = yield* sessions.updatePart({
         id: PartID.ascending(),
         messageID: assistantMessage.id,
         sessionID,
-        type: "tool",
-        callID: ulid(),
-        tool: directive.kind,
-        metadata: { orchestration: true },
-        state: {
-          status: "running",
-          input: toolInput,
-          time: { start: startedAt },
-        },
+        type: "text",
+        text: `Running ${directive.kind}...`,
+        time: { start: startedAt },
       })
 
       yield* plugin.trigger(
@@ -538,15 +532,10 @@ const layer = Layer.effect(
 
       const onProgress = (progress: Orchestration.OrchestrationProgress) =>
         Effect.gen(function* () {
-          if (part.state.status !== "running") return
-          part = yield* sessions.updatePart({
+          part = (yield* sessions.updatePart({
             ...part,
-            state: {
-              ...part.state,
-              title: progress.title,
-              metadata: progress.metadata,
-            },
-          } satisfies SessionV1.ToolPart)
+            text: progress.title,
+          } satisfies SessionV1.TextPart)) as SessionV1.TextPart
         })
 
       const execModel = {
@@ -599,18 +588,11 @@ const layer = Layer.effect(
             assistantMessage.finish = "stop"
             assistantMessage.time.completed = Date.now()
             yield* sessions.updateMessage(assistantMessage)
-            if (part.state.status === "running") {
-              part = yield* sessions.updatePart({
-                ...part,
-                state: {
-                  status: "error",
-                  error: "Cancelled",
-                  time: { start: part.state.time.start, end: Date.now() },
-                  metadata: part.state.metadata,
-                  input: part.state.input,
-                },
-              } satisfies SessionV1.ToolPart)
-            }
+            yield* sessions.updatePart({
+              ...part,
+              text: `${directive.kind} cancelled`,
+              time: { start: startedAt, end: Date.now() },
+            } satisfies SessionV1.TextPart)
           }),
         ),
         Effect.exit,
@@ -634,30 +616,9 @@ const layer = Layer.effect(
         }
         yield* sessions.updatePart({
           ...part,
-          state:
-            workflowResult.status === "failed"
-              ? {
-                  status: "error",
-                  input: part.state.input,
-                  error: `${directive.kind} failed`,
-                  metadata: workflowResult as Record<string, unknown>,
-                  time: {
-                    start: part.state.status === "running" ? part.state.time.start : startedAt,
-                    end: endTime,
-                  },
-                }
-              : {
-                  status: "completed",
-                  input: part.state.input,
-                  title,
-                  metadata: workflowResult as Record<string, unknown>,
-                  output: workflowResult.synthesis,
-                  time: {
-                    start: part.state.status === "running" ? part.state.time.start : startedAt,
-                    end: endTime,
-                  },
-                },
-        } satisfies SessionV1.ToolPart)
+          text: workflowResult.synthesis,
+          time: { start: startedAt, end: endTime },
+        } satisfies SessionV1.TextPart)
 
         yield* plugin.trigger(
           "tool.execute.after",
