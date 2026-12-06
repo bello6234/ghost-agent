@@ -97,7 +97,7 @@ export function DialogUpdate(props: {
       <box flexDirection="row" justifyContent="space-between">
         <text attributes={TextAttributes.BOLD} fg={theme.text}>
           {state().type === "installing"
-            ? "Updating OpenCode"
+            ? "Updating GHOST 👻"
             : state().type === "available" || state().type === "major" || state().type === "failed"
               ? "Update available"
               : "Update"}
@@ -115,15 +115,15 @@ export function DialogUpdate(props: {
               </Match>
               <Match when={current.type === "available"}>
                 <text fg={theme.textMuted} wrapMode="word">
-                  An update is available. After installing, you'll be prompted to restart OpenCode.
+                  An update is available. After installing, you'll be prompted to restart GHOST.
                 </text>
               </Match>
               <Match when={current.type === "installing" && current} keyed>
                 {(installing) => (
                   <Spinner color={theme.text}>
                     {installing.target.type === "major"
-                      ? "Installing OpenCode 2.0…"
-                      : `Installing OpenCode ${installing.target.version}…`}
+                      ? "Installing GHOST 2.0…"
+                      : `Installing GHOST ${installing.target.version}…`}
                   </Spinner>
                 )}
               </Match>
@@ -131,7 +131,7 @@ export function DialogUpdate(props: {
                 {(installed) => (
                   <text fg={theme.textMuted} wrapMode="word">
                     {installed.target.type === "major"
-                      ? "Update successful! A restart is required. Run `opencode` to start OpenCode 2.0."
+                      ? "Update successful! A restart is required. Run `ghost` to start GHOST 2.0."
                       : "Update successful! A restart is required."}
                   </text>
                 )}
@@ -140,7 +140,7 @@ export function DialogUpdate(props: {
                 <box gap={1}>
                   <box>
                     <text fg={theme.textMuted} wrapMode="word">
-                      OpenCode 2.0 is the next major release.
+                      GHOST 2.0 is the next major release.
                     </text>
                     <text
                       fg={theme.textMuted}
