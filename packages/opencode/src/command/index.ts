@@ -46,6 +46,8 @@ export function hints(template: string) {
 export const Default = {
   INIT: "init",
   REVIEW: "review",
+  SWARM: "swarm",
+  TEAMWORK: "teamwork",
 } as const
 
 export interface Interface {
@@ -85,6 +87,22 @@ const layer = Layer.effect(
         },
         subtask: true,
         hints: hints(PROMPT_REVIEW),
+      }
+      commands[Default.SWARM] = {
+        name: Default.SWARM,
+        description:
+          "run parallel worker subagents and synthesize results [--workers=N] [--agent=TYPE] [--fail-fast] <objective | task1 || task2>",
+        source: "command",
+        template: "$ARGUMENTS",
+        hints: ["$ARGUMENTS"],
+      }
+      commands[Default.TEAMWORK] = {
+        name: Default.TEAMWORK,
+        description:
+          "run staged spec -> implement -> review/verify workflow [--mode=auto|plan-only|implement] [--max-rounds=N] <objective>",
+        source: "command",
+        template: "$ARGUMENTS",
+        hints: ["$ARGUMENTS"],
       }
 
       for (const [name, command] of Object.entries(cfg.command ?? {})) {

@@ -45,6 +45,7 @@ import { Process } from "@/util/process"
 import { Cause, Effect, Exit, Latch, Layer, Option, Scope, Context, Schema, Types } from "effect"
 import { InstanceState } from "@/effect/instance-state"
 import { TaskTool, type TaskPromptOps } from "@/tool/task"
+import { Orchestration } from "@/orchestration"
 import { SessionRunState } from "./run-state"
 import { RuntimeFlags } from "@/effect/runtime-flags"
 import { EventV2Bridge } from "@/event-v2-bridge"
@@ -139,6 +140,7 @@ const layer = Layer.effect(
     const llm = yield* LLM.Service
     const events = yield* EventV2Bridge.Service
     const flags = yield* RuntimeFlags.Service
+    const orchestration = yield* Orchestration.Service
     const database = yield* Database.Service
     const { db } = database
     const ops = Effect.fn("SessionPrompt.ops")(function* () {
@@ -448,6 +450,273 @@ const layer = Layer.effect(
       } satisfies SessionV1.TextPart)
     })
 
+    const handleOrchestration = Effect.fn("SessionPrompt.handleOrchestration")(function* (input: {
+      directive: Orchestration.Directive
+      model: Provider.Model
+      lastUser: SessionV1.User
+      sessionID: SessionID
+      session: Session.Info
+    }) {
+      const { directive, model, lastUser, sessionID, session } = input
+      const ctx = yield* InstanceState.context
+      const promptOps = yield* ops()
+      const startedAt = Date.now()
+
+      const parentAgent = yield* agents.get(lastUser.agent)
+      if (!parentAgent) {
+        const available = (yield* agents.list()).filter((a) => !a.hidden).map((a) => a.name)
+        const hint = available.length ? ` Available agents: ${available.join(", ")}` : ""
+        const error = new NamedError.Unknown({ message: `Agent not found: "${lastUser.agent}".${hint}` })
+        yield* events.publish(Session.Event.Error, { sessionID, error: error.toObject() })
+        throw error
+      }
+
+      const assistantMessage: SessionV1.Assistant = yield* sessions.updateMessage({
+        id: MessageID.ascending(),
+        role: "assistant",
+        parentID: lastUser.id,
+        sessionID,
+        mode: parentAgent.name,
+        agent: parentAgent.name,
+        variant: lastUser.model.variant,
+        path: { cwd: ctx.directory, root: ctx.worktree },
+        cost: 0,
+        tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        modelID: model.id,
+        providerID: model.providerID,
+        time: { created: startedAt },
+      })
+
+      const toolInput: Record<string, unknown> =
+        directive.kind === "swarm"
+          ? {
+              objective: directive.args.objective,
+              ...(directive.args.tasks.length > 0 ? { tasks: directive.args.tasks } : {}),
+              workers: directive.args.workers,
+              agent: directive.args.agent,
+              ...(directive.args.timeoutMs !== undefined ? { timeoutMs: directive.args.timeoutMs } : {}),
+              failFast: directive.args.failFast,
+            }
+          : {
+              objective: directive.args.objective,
+              mode: directive.args.mode,
+              maxRounds: directive.args.maxRounds,
+              workers: directive.args.workers,
+              ...(directive.args.timeoutMs !== undefined ? { timeoutMs: directive.args.timeoutMs } : {}),
+            }
+
+      let part: SessionV1.ToolPart = yield* sessions.updatePart({
+        id: PartID.ascending(),
+        messageID: assistantMessage.id,
+        sessionID,
+        type: "tool",
+        callID: ulid(),
+        tool: directive.kind,
+        metadata: { orchestration: true },
+        state: {
+          status: "running",
+          input: toolInput,
+          time: { start: startedAt },
+        },
+      })
+
+      yield* plugin.trigger(
+        "tool.execute.before",
+        { tool: directive.kind, sessionID, callID: part.id },
+        { args: toolInput },
+      )
+
+      const abortController = new AbortController()
+      const ask: Tool.Context["ask"] = (req) =>
+        permission
+          .ask({
+            ...req,
+            sessionID,
+            ruleset: Permission.merge(parentAgent.permission, session.permission ?? []),
+          })
+          .pipe(Effect.orDie)
+
+      const onProgress = (progress: Orchestration.OrchestrationProgress) =>
+        Effect.gen(function* () {
+          if (part.state.status !== "running") return
+          part = yield* sessions.updatePart({
+            ...part,
+            state: {
+              ...part.state,
+              title: progress.title,
+              metadata: progress.metadata,
+            },
+          } satisfies SessionV1.ToolPart)
+        })
+
+      const execModel = {
+        providerID: model.providerID,
+        modelID: model.id,
+        variant: lastUser.model.variant,
+      }
+
+      const runWorkflow =
+        directive.kind === "swarm"
+          ? orchestration.swarm({
+              sessionID,
+              messageID: assistantMessage.id,
+              agent: parentAgent.name,
+              model: execModel,
+              objective: directive.args.objective,
+              tasks: directive.args.tasks,
+              workers: directive.args.workers,
+              targetAgent: directive.args.agent,
+              timeoutMs: directive.args.timeoutMs,
+              failFast: directive.args.failFast,
+              abort: abortController.signal,
+              ops: promptOps,
+              ask,
+              onProgress,
+            })
+          : orchestration.teamwork({
+              sessionID,
+              messageID: assistantMessage.id,
+              agent: parentAgent.name,
+              model: execModel,
+              objective: directive.args.objective,
+              mode: directive.args.mode,
+              maxRounds: directive.args.maxRounds,
+              workers: directive.args.workers,
+              timeoutMs: directive.args.timeoutMs,
+              abort: abortController.signal,
+              ops: promptOps,
+              ask,
+              onProgress,
+            })
+
+      const exit = yield* runWorkflow.pipe(
+        Effect.onInterrupt(() =>
+          Effect.gen(function* () {
+            abortController.abort()
+            assistantMessage.finish = "stop"
+            assistantMessage.time.completed = Date.now()
+            yield* sessions.updateMessage(assistantMessage)
+            if (part.state.status === "running") {
+              part = yield* sessions.updatePart({
+                ...part,
+                state: {
+                  status: "error",
+                  error: "Cancelled",
+                  time: { start: part.state.time.start, end: Date.now() },
+                  metadata: part.state.metadata,
+                  input: part.state.input,
+                },
+              } satisfies SessionV1.ToolPart)
+            }
+          }),
+        ),
+        Effect.exit,
+      )
+
+      if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
+        return yield* Effect.failCause(exit.cause)
+      }
+
+      const endTime = Date.now()
+      if (Exit.isSuccess(exit)) {
+        const workflowResult = exit.value
+        const title =
+          directive.kind === "swarm"
+            ? `Swarm: ${directive.args.objective.slice(0, 60)}`
+            : `Teamwork: ${directive.args.objective.slice(0, 60)}`
+        const toolOutput = {
+          title,
+          metadata: workflowResult,
+          output: workflowResult.synthesis,
+        }
+        part = yield* sessions.updatePart({
+          ...part,
+          state:
+            workflowResult.status === "failed"
+              ? {
+                  status: "error",
+                  input: part.state.input,
+                  error: `${directive.kind} failed`,
+                  metadata: workflowResult,
+                  time: {
+                    start: part.state.status === "running" ? part.state.time.start : startedAt,
+                    end: endTime,
+                  },
+                }
+              : {
+                  status: "completed",
+                  input: part.state.input,
+                  title,
+                  metadata: workflowResult,
+                  output: workflowResult.synthesis,
+                  time: {
+                    start: part.state.status === "running" ? part.state.time.start : startedAt,
+                    end: endTime,
+                  },
+                },
+        } satisfies SessionV1.ToolPart)
+
+        yield* sessions.updatePart({
+          id: PartID.ascending(),
+          messageID: assistantMessage.id,
+          sessionID,
+          type: "text",
+          text: workflowResult.synthesis,
+          time: { start: endTime, end: endTime },
+        } satisfies SessionV1.TextPart)
+
+        yield* plugin.trigger(
+          "tool.execute.after",
+          { tool: directive.kind, sessionID, callID: part.id, args: toolInput },
+          toolOutput,
+        )
+
+        assistantMessage.finish = "stop"
+        assistantMessage.time.completed = endTime
+        yield* sessions.updateMessage(assistantMessage)
+        return
+      }
+
+      const defect = Cause.squash(exit.cause)
+      const message = defect instanceof Error ? defect.message : String(defect)
+      part = yield* sessions.updatePart({
+        ...part,
+        state: {
+          status: "error",
+          error: message,
+          time: {
+            start: part.state.status === "running" ? part.state.time.start : startedAt,
+            end: endTime,
+          },
+          metadata: part.state.status === "pending" ? undefined : part.state.metadata,
+          input: part.state.input,
+        },
+      } satisfies SessionV1.ToolPart)
+
+      yield* sessions.updatePart({
+        id: PartID.ascending(),
+        messageID: assistantMessage.id,
+        sessionID,
+        type: "text",
+        text: `Error: ${message}`,
+        time: { start: endTime, end: endTime },
+      } satisfies SessionV1.TextPart)
+
+      yield* plugin.trigger(
+        "tool.execute.after",
+        { tool: directive.kind, sessionID, callID: part.id, args: toolInput },
+        undefined,
+      )
+
+      yield* events.publish(Session.Event.Error, {
+        sessionID,
+        error: new NamedError.Unknown({ message }).toObject(),
+      })
+      assistantMessage.finish = "stop"
+      assistantMessage.time.completed = endTime
+      yield* sessions.updateMessage(assistantMessage)
+    })
+
     const shellImpl = Effect.fn("SessionPrompt.shellImpl")(function* (input: ShellInput, ready?: Latch.Latch) {
       return yield* Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
@@ -630,6 +899,34 @@ const layer = Layer.effect(
         .pipe(Effect.orDie)
       if (Option.isSome(match) && match.value.info.role === "user") return match.value.info.model
       return yield* provider.defaultModel().pipe(Effect.orDie)
+    })
+
+    const currentModelOrHelp = Effect.fnUntraced(function* (sessionID: SessionID) {
+      const current = yield* db
+        .select({ model: SessionTable.model })
+        .from(SessionTable)
+        .where(eq(SessionTable.id, sessionID))
+        .get()
+        .pipe(Effect.orDie)
+      if (current?.model) {
+        return {
+          providerID: ProviderV2.ID.make(current.model.providerID),
+          modelID: ModelV2.ID.make(current.model.id),
+          ...(current.model.variant && current.model.variant !== "default" ? { variant: current.model.variant } : {}),
+        }
+      }
+      const match = yield* sessions
+        .findMessage(sessionID, (m) => m.info.role === "user" && !!m.info.model)
+        .pipe(Effect.orDie)
+      if (Option.isSome(match) && match.value.info.role === "user") return match.value.info.model
+      return yield* provider.defaultModel().pipe(
+        Effect.catch(() =>
+          Effect.succeed({
+            providerID: ProviderV2.ID.make("ghost"),
+            modelID: ModelV2.ID.make("help"),
+          }),
+        ),
+      )
     })
 
     const createUserMessage = Effect.fn("SessionPrompt.createUserMessage")(function* (input: PromptInput) {
@@ -1084,6 +1381,7 @@ const layer = Layer.effect(
         let structured: unknown
         let step = 0
         const session = yield* sessions.get(sessionID).pipe(Effect.orDie)
+        yield* compaction.prune({ sessionID }).pipe(Effect.ignore)
 
         while (true) {
           yield* status.set(sessionID, { type: "busy" })
@@ -1105,7 +1403,11 @@ const layer = Layer.effect(
           // the model, but ignore cleanup-marked interrupted orphans.
           const hasToolCalls =
             lastAssistantMsg?.parts.some(
-              (part) => part.type === "tool" && !part.metadata?.providerExecuted && !isOrphanedInterruptedTool(part),
+              (part) =>
+                part.type === "tool" &&
+                !part.metadata?.providerExecuted &&
+                !part.metadata?.orchestration &&
+                !isOrphanedInterruptedTool(part),
             ) ?? false
 
           if (
@@ -1155,6 +1457,25 @@ const layer = Layer.effect(
               overflow: task.overflow,
             })
             if (result === "stop") break
+            continue
+          }
+
+          const lastUserWithParts = msgs.findLast((m) => m.info.role === "user" && m.info.id === lastUser.id)
+          const orchestrationPart = lastUserWithParts?.parts.find(
+            (part): part is SessionV1.TextPart =>
+              part.type === "text" && Orchestration.isDirective(part.metadata?.orchestration),
+          )
+          const hasCompletedReply = msgs.some(
+            (m) => m.info.role === "assistant" && m.info.parentID === lastUser.id && Boolean(m.info.finish),
+          )
+          if (orchestrationPart && !hasCompletedReply) {
+            yield* handleOrchestration({
+              directive: orchestrationPart.metadata!.orchestration as Orchestration.Directive,
+              model,
+              lastUser,
+              sessionID,
+              session,
+            })
             continue
           }
 
@@ -1366,6 +1687,163 @@ const layer = Layer.effect(
         const error = new NamedError.Unknown({ message: `Command not found: "${input.command}".${hint}` })
         yield* events.publish(Session.Event.Error, { sessionID: input.sessionID, error: error.toObject() })
         throw error
+      }
+      const cfg = yield* config.get()
+      const isBuiltInOrchestration =
+        (input.command === Command.Default.SWARM || input.command === Command.Default.TEAMWORK) &&
+        !cfg.command?.[input.command] &&
+        cmd.source === "command"
+
+      if (isBuiltInOrchestration) {
+        const parsedExit = yield* Effect.try({
+          try: () =>
+            input.command === Command.Default.SWARM
+              ? ({ kind: "swarm" as const, parsed: Orchestration.parseSwarmArgs(input.arguments) })
+              : ({ kind: "teamwork" as const, parsed: Orchestration.parseTeamworkArgs(input.arguments) }),
+          catch: (err) => err,
+        }).pipe(Effect.exit)
+
+        if (Exit.isFailure(parsedExit)) {
+          const err = Cause.squash(parsedExit.cause)
+          const message = err instanceof Error ? err.message : String(err)
+          yield* events.publish(Session.Event.Error, {
+            sessionID: input.sessionID,
+            error: new NamedError.Unknown({ message }).toObject(),
+          })
+          return yield* Effect.die(new Orchestration.InvalidInputError({ command: input.command, message }))
+        }
+
+        const parsedEntry = parsedExit.value
+        if (parsedEntry.parsed.kind === "help") {
+          const ctx = yield* InstanceState.context
+          const helpModel = input.model ? Provider.parseModel(input.model) : yield* currentModelOrHelp(input.sessionID)
+          const helpAgent = (input.agent ? yield* agents.get(input.agent) : undefined) ?? (yield* agents.defaultInfo())
+          const now = Date.now()
+          const userMsg: SessionV1.User = {
+            id: input.messageID ?? MessageID.ascending(),
+            role: "user",
+            sessionID: input.sessionID,
+            time: { created: now },
+            agent: helpAgent.name,
+            model: {
+              providerID: helpModel.providerID,
+              modelID: helpModel.modelID,
+              ...(input.variant ? { variant: input.variant } : {}),
+            },
+          }
+          yield* sessions.updateMessage(userMsg)
+          yield* sessions.updatePart({
+            id: PartID.ascending(),
+            messageID: userMsg.id,
+            sessionID: input.sessionID,
+            type: "text",
+            text: `/${input.command} ${input.arguments}`.trim(),
+          } satisfies SessionV1.TextPart)
+
+          const assistantMsg: SessionV1.Assistant = {
+            id: MessageID.ascending(),
+            role: "assistant",
+            parentID: userMsg.id,
+            sessionID: input.sessionID,
+            mode: helpAgent.name,
+            agent: helpAgent.name,
+            ...(input.variant ? { variant: input.variant } : {}),
+            path: { cwd: ctx.directory, root: ctx.worktree },
+            cost: 0,
+            tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            modelID: helpModel.modelID,
+            providerID: helpModel.providerID,
+            finish: "stop",
+            time: { created: now, completed: now },
+          }
+          yield* sessions.updateMessage(assistantMsg)
+          const helpPart: SessionV1.TextPart = {
+            id: PartID.ascending(),
+            messageID: assistantMsg.id,
+            sessionID: input.sessionID,
+            type: "text",
+            text: input.command === Command.Default.SWARM ? Orchestration.SWARM_USAGE : Orchestration.TEAMWORK_USAGE,
+            time: { start: now, end: now },
+          }
+          yield* sessions.updatePart(helpPart)
+
+          yield* events.publish(Command.Event.Executed, {
+            name: input.command,
+            sessionID: input.sessionID,
+            arguments: input.arguments,
+            messageID: assistantMsg.id,
+          })
+          const idleExit = yield* state.assertNotBusy(input.sessionID).pipe(Effect.exit)
+          if (Exit.isSuccess(idleExit)) {
+            yield* status.set(input.sessionID, { type: "idle" })
+          }
+          return { info: assistantMsg, parts: [helpPart] }
+        }
+
+        const agentName = cmd.agent ?? input.agent
+        const resolvedAgent = agentName ? yield* agents.get(agentName) : yield* agents.defaultInfo()
+        if (!resolvedAgent) {
+          const available = (yield* agents.list()).filter((a) => !a.hidden).map((a) => a.name)
+          const hint = available.length ? ` Available agents: ${available.join(", ")}` : ""
+          const error = new NamedError.Unknown({ message: `Agent not found: "${agentName}".${hint}` })
+          yield* events.publish(Session.Event.Error, { sessionID: input.sessionID, error: error.toObject() })
+          throw error
+        }
+
+        const userModel = input.model ? Provider.parseModel(input.model) : yield* currentModel(input.sessionID)
+        yield* getModel(userModel.providerID, userModel.modelID, input.sessionID)
+
+        const templateParts = yield* resolvePromptParts(parsedEntry.parsed.objective)
+        const inputFiles = new Set(
+          input.parts?.filter((part) => new URL(part.url).protocol === "file:").map((part) => fileURLToPath(part.url)),
+        )
+        const attachmentParts = templateParts.filter(
+          (part): part is Extract<PromptInput["parts"][number], { type: "file" }> =>
+            part.type === "file" && !inputFiles.has(fileURLToPath(part.url)),
+        )
+
+        const directive: Orchestration.Directive =
+          parsedEntry.kind === "swarm"
+            ? {
+                kind: "swarm",
+                args: parsedEntry.parsed as Extract<Orchestration.ParsedSwarmArgs, { kind: "run" }>,
+              }
+            : {
+                kind: "teamwork",
+                args: parsedEntry.parsed as Extract<Orchestration.ParsedTeamworkArgs, { kind: "run" }>,
+              }
+
+        const parts: PromptInput["parts"] = [
+          {
+            type: "text",
+            text: `/${input.command} ${input.arguments}`.trim(),
+            metadata: { orchestration: directive },
+          },
+          ...attachmentParts,
+          ...(input.parts ?? []),
+        ]
+
+        yield* plugin.trigger(
+          "command.execute.before",
+          { command: input.command, sessionID: input.sessionID, arguments: input.arguments },
+          { parts },
+        )
+
+        const result = yield* prompt({
+          sessionID: input.sessionID,
+          messageID: input.messageID,
+          model: userModel,
+          agent: resolvedAgent.name,
+          parts,
+          variant: input.variant,
+        })
+        yield* events.publish(Command.Event.Executed, {
+          name: input.command,
+          sessionID: input.sessionID,
+          arguments: input.arguments,
+          messageID: result.info.id,
+        })
+        return result
       }
       const agentName = cmd.agent ?? input.agent
 
@@ -1625,6 +2103,7 @@ export const node = LayerNode.make({
     EventV2Bridge.node,
     RuntimeFlags.node,
     Database.node,
+    Orchestration.node,
   ],
 })
 

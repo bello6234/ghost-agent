@@ -46,6 +46,7 @@ import { Snapshot } from "@/snapshot"
 import { Storage } from "@/storage/storage"
 import { ToolRegistry } from "@/tool/registry"
 import { Truncate } from "@/tool/truncate"
+import { Orchestration } from "@/orchestration"
 import { Worktree } from "@/worktree"
 import { RuntimeFlags } from "@/effect/runtime-flags"
 import { MoveSession } from "@ghost-ai/core/control-plane/move-session"
@@ -251,6 +252,7 @@ const app = LayerNode.group([
   Command.node,
   Truncate.node,
   ToolRegistry.node,
+  Orchestration.node,
   Format.node,
   Project.node,
   Vcs.node,

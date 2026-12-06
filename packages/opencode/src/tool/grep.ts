@@ -7,6 +7,8 @@ import { assertExternalDirectoryEffect } from "./external-directory"
 import DESCRIPTION from "./grep.txt"
 import * as Tool from "./tool"
 
+const MAX_LINE_CHARS = 500
+
 export const Parameters = Schema.Struct({
   pattern: Schema.String.annotate({ description: "The regex pattern to search for in file contents" }),
   path: Schema.optional(Schema.String).annotate({
@@ -93,7 +95,9 @@ export const GrepTool = Tool.define(
               current = match.path
               output.push(`${match.path}:`)
             }
-            output.push(`  Line ${match.line}: ${match.text}`)
+            const text =
+              match.text.length > MAX_LINE_CHARS ? `${match.text.slice(0, MAX_LINE_CHARS)}... [truncated]` : match.text
+            output.push(`  Line ${match.line}: ${text}`)
           }
 
           if (truncated) {

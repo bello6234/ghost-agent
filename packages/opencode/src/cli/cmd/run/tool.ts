@@ -28,7 +28,9 @@ import type { PlanExitTool } from "@/tool/plan"
 import type { QuestionTool } from "@/tool/question"
 import type { ReadTool } from "@/tool/read"
 import type { SkillTool } from "@/tool/skill"
+import type { SwarmTool } from "@/tool/swarm"
 import type { TaskTool } from "@/tool/task"
+import type { TeamworkTool } from "@/tool/teamwork"
 import type { TodoWriteTool } from "@/tool/todo"
 import type { WebFetchTool } from "@/tool/webfetch"
 import { webSearchProviderLabel, type WebSearchTool } from "@/tool/websearch"
@@ -99,6 +101,8 @@ type ToolDefs = {
   apply_patch: typeof ApplyPatchTool
   batch: Tool.Info
   task: typeof TaskTool
+  swarm: typeof SwarmTool
+  teamwork: typeof TeamworkTool
   todowrite: typeof TodoWriteTool
   question: typeof QuestionTool
   read: typeof ReadTool
@@ -374,6 +378,28 @@ function runTask(p: ToolProps<typeof TaskTool>): ToolInline {
   }
 }
 
+function runSwarm(p: ToolProps<typeof SwarmTool>): ToolInline {
+  const icon = p.frame.status === "error" ? "✗" : p.frame.status === "running" ? "•" : "✓"
+  const objective = p.input.objective ? Locale.truncate(p.input.objective, 60) : ""
+  const statusText = text(p.frame.state.title) || text(p.metadata.status)
+  return {
+    icon,
+    title: objective ? `Swarm: ${objective}` : "Swarm",
+    ...(statusText ? { description: statusText } : {}),
+  }
+}
+
+function runTeamwork(p: ToolProps<typeof TeamworkTool>): ToolInline {
+  const icon = p.frame.status === "error" ? "✗" : p.frame.status === "running" ? "•" : "✓"
+  const objective = p.input.objective ? Locale.truncate(p.input.objective, 60) : ""
+  const statusText = text(p.frame.state.title) || text(p.metadata.verdict) || text(p.metadata.status)
+  return {
+    icon,
+    title: objective ? `Teamwork: ${objective}` : "Teamwork",
+    ...(statusText ? { description: statusText } : {}),
+  }
+}
+
 function runTodo(p: ToolProps<typeof TodoWriteTool>): ToolInline {
   return {
     icon: "#",
@@ -582,6 +608,30 @@ function snapTask(p: ToolProps<typeof TaskTool>): ToolSnapshot {
   }
 }
 
+function snapSwarm(p: ToolProps<typeof SwarmTool>): ToolSnapshot {
+  const workers = list<{ id?: string; title?: string; status?: string }>(p.frame.meta.workers)
+  const rows = workers.map((w) => `[${w.status ?? "pending"}] ${w.id ?? "w"}: ${w.title ?? ""}`.trim())
+  return {
+    kind: "task",
+    title: "# Swarm",
+    rows: rows.length > 0 ? rows : [p.input.objective || text(p.frame.state.title)].filter(Boolean),
+    tail: text(p.metadata.status),
+  }
+}
+
+function snapTeamwork(p: ToolProps<typeof TeamworkTool>): ToolSnapshot {
+  const stages = list<{ stage?: string; round?: number; status?: string }>(p.frame.meta.stages)
+  const rows = stages.map(
+    (s) => `[${s.status ?? "pending"}] ${s.stage ?? "stage"} (r${s.round ?? 1})`.trim(),
+  )
+  return {
+    kind: "task",
+    title: "# Teamwork",
+    rows: rows.length > 0 ? rows : [p.input.objective || text(p.frame.state.title)].filter(Boolean),
+    tail: text(p.metadata.verdict) || text(p.metadata.status),
+  }
+}
+
 function snapTodo(p: ToolProps<typeof TodoWriteTool>): ToolSnapshot {
   const items = list<{ status?: string; content?: string }>(p.frame.input.todos).flatMap((item) => {
     const content = typeof item?.content === "string" ? item.content : ""
@@ -786,6 +836,25 @@ function scrollTaskFinal(p: ToolProps<typeof TaskTool>): string {
   }
 
   return `# ${kind} Task\n${row}`
+}
+
+function scrollSwarmFinal(p: ToolProps<typeof SwarmTool>): string {
+  if (p.frame.status === "error") {
+    return fail(p.frame)
+  }
+  const time = span(p.frame.state)
+  const objective = p.input.objective ? Locale.truncate(p.input.objective, 60) : "Swarm"
+  return `# Swarm${time ? ` · ${time}` : ""}\n${objective}`
+}
+
+function scrollTeamworkFinal(p: ToolProps<typeof TeamworkTool>): string {
+  if (p.frame.status === "error") {
+    return fail(p.frame)
+  }
+  const time = span(p.frame.state)
+  const verdict = text(p.metadata.verdict)
+  const objective = p.input.objective ? Locale.truncate(p.input.objective, 60) : "Teamwork"
+  return `# Teamwork${verdict ? ` (${verdict})` : ""}${time ? ` · ${time}` : ""}\n${objective}`
 }
 
 function scrollTodoStart(_: ToolProps<typeof TodoWriteTool>): string {
@@ -1104,6 +1173,32 @@ const TOOL_RULES = {
       final: scrollTaskFinal,
     },
     permission: permTask,
+  },
+  swarm: {
+    view: {
+      output: false,
+      final: true,
+      snap: "structured",
+    },
+    run: runSwarm,
+    snap: snapSwarm,
+    scroll: {
+      start: () => "",
+      final: scrollSwarmFinal,
+    },
+  },
+  teamwork: {
+    view: {
+      output: false,
+      final: true,
+      snap: "structured",
+    },
+    run: runTeamwork,
+    snap: snapTeamwork,
+    scroll: {
+      start: () => "",
+      final: scrollTeamworkFinal,
+    },
   },
   todowrite: {
     view: {

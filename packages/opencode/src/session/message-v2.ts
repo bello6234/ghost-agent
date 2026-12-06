@@ -1,3 +1,4 @@
+import path from "path"
 import { SessionID, MessageID } from "./schema"
 import { SessionV1 } from "@ghost-ai/core/v1/session"
 import { ProviderV2 } from "@ghost-ai/core/provider"
@@ -50,6 +51,34 @@ function truncateToolOutput(text: string, maxChars?: number) {
   if (!maxChars || text.length <= maxChars) return text
   const omitted = text.length - maxChars
   return `${text.slice(0, maxChars)}\n[Tool output truncated for compaction: omitted ${omitted} chars]`
+}
+
+type SeenRead = {
+  output: string
+  attachments: ReadonlyArray<{ mime: string; url: string }>
+  messageID: MessageID
+}
+
+function readToolKey(input: unknown) {
+  if (!input || typeof input !== "object") return undefined
+  const filePath = "filePath" in input && typeof input.filePath === "string" ? input.filePath : undefined
+  if (!filePath) return undefined
+  const rawOffset = "offset" in input && typeof input.offset === "number" ? input.offset : undefined
+  const rawLimit = "limit" in input && typeof input.limit === "number" ? input.limit : undefined
+  const offset = rawOffset !== undefined && Number.isFinite(rawOffset) && rawOffset > 0 ? rawOffset : 1
+  const limit = rawLimit !== undefined && Number.isFinite(rawLimit) ? rawLimit : 2000
+  return {
+    filePath,
+    key: JSON.stringify([path.normalize(filePath), offset, limit]),
+  }
+}
+
+function sameReadAttachments(
+  a: ReadonlyArray<{ mime: string; url: string }>,
+  b: ReadonlyArray<{ mime: string; url: string }>,
+) {
+  if (a.length !== b.length) return false
+  return a.every((item, index) => item.mime === b[index]?.mime && item.url === b[index]?.url)
 }
 
 export const Event = {
@@ -135,6 +164,7 @@ export const toModelMessagesEffect = Effect.fnUntraced(function* (
 ) {
   const result: UIMessage[] = []
   const toolNames = new Set<string>()
+  const seenReads = new Map<string, SeenRead>()
   // Track media from tool results that need to be injected as user messages
   // for providers that don't support that media type in tool results.
   //
@@ -300,13 +330,30 @@ export const toModelMessagesEffect = Effect.fnUntraced(function* (
         if (part.type === "tool") {
           toolNames.add(part.tool)
           if (part.state.status === "completed") {
+            const readInfo =
+              part.tool === "read" && !part.state.time.compacted ? readToolKey(part.state.input) : undefined
+            const partAttachments = part.state.attachments ?? []
+            const prevRead = readInfo ? seenReads.get(readInfo.key) : undefined
+            const superseded =
+              prevRead !== undefined &&
+              prevRead.output === part.state.output &&
+              sameReadAttachments(prevRead.attachments, partAttachments)
+            if (readInfo && !superseded) {
+              seenReads.set(readInfo.key, {
+                output: part.state.output,
+                attachments: partAttachments,
+                messageID: msg.info.id,
+              })
+            }
             const outputText = part.state.time.compacted
               ? "[Old tool result content cleared]"
-              : truncateToolOutput(part.state.output, options?.toolOutputMaxChars)
+              : superseded && prevRead && readInfo
+                ? `[Same content as earlier uncompacted read of ${readInfo.filePath} at message ${prevRead.messageID}]`
+                : truncateToolOutput(part.state.output, options?.toolOutputMaxChars)
             const attachments =
-              part.state.time.compacted || options?.stripMedia
+              part.state.time.compacted || superseded || options?.stripMedia
                 ? []
-                : (part.state.attachments ?? []).filter((a) => !rejectedByProvider(a))
+                : partAttachments.filter((a) => !rejectedByProvider(a))
 
             // For providers that don't support media in tool results, extract media files
             // (images, PDFs) to be sent as a separate user message
