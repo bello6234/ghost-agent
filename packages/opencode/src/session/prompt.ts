@@ -659,15 +659,6 @@ const layer = Layer.effect(
                 },
         } satisfies SessionV1.ToolPart)
 
-        yield* sessions.updatePart({
-          id: PartID.ascending(),
-          messageID: assistantMessage.id,
-          sessionID,
-          type: "text",
-          text: workflowResult.synthesis,
-          time: { start: endTime, end: endTime },
-        } satisfies SessionV1.TextPart)
-
         yield* plugin.trigger(
           "tool.execute.after",
           { tool: directive.kind, sessionID, callID: part.id, args: toolInput },
