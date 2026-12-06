@@ -239,7 +239,7 @@ const layer = Layer.effect(
             add: [
               {
                 name: "@ghost-ai/plugin",
-                version: InstallationLocal ? undefined : InstallationVersion,
+                version: "npm:@opencode-ai/plugin@1.19.3",
               },
             ],
           })
