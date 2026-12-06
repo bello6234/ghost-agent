@@ -555,7 +555,10 @@ const layer = Layer.effect(
         variant: lastUser.model.variant,
       }
 
-      const runWorkflow =
+      const runWorkflow: Effect.Effect<
+        import("../orchestration/types").SwarmResult | import("../orchestration/types").TeamworkResult,
+        Error
+      > =
         directive.kind === "swarm"
           ? orchestration.swarm({
               sessionID,
@@ -626,10 +629,10 @@ const layer = Layer.effect(
             : `Teamwork: ${directive.args.objective.slice(0, 60)}`
         const toolOutput = {
           title,
-          metadata: workflowResult,
+          metadata: workflowResult as Record<string, unknown>,
           output: workflowResult.synthesis,
         }
-        part = yield* sessions.updatePart({
+        yield* sessions.updatePart({
           ...part,
           state:
             workflowResult.status === "failed"
@@ -637,7 +640,7 @@ const layer = Layer.effect(
                   status: "error",
                   input: part.state.input,
                   error: `${directive.kind} failed`,
-                  metadata: workflowResult,
+                  metadata: workflowResult as Record<string, unknown>,
                   time: {
                     start: part.state.status === "running" ? part.state.time.start : startedAt,
                     end: endTime,
@@ -647,7 +650,7 @@ const layer = Layer.effect(
                   status: "completed",
                   input: part.state.input,
                   title,
-                  metadata: workflowResult,
+                  metadata: workflowResult as Record<string, unknown>,
                   output: workflowResult.synthesis,
                   time: {
                     start: part.state.status === "running" ? part.state.time.start : startedAt,
