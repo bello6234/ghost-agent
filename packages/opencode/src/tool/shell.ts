@@ -24,7 +24,7 @@ import { BashArity } from "@/permission/arity"
 
 export { Parameters } from "./shell/prompt"
 
-const MAX_METADATA_LENGTH = 30_000
+const MAX_METADATA_LENGTH = 12_000
 const CWD = new Set(["cd", "chdir", "popd", "pushd", "push-location", "set-location"])
 const FILES = new Set([
   ...CWD,
