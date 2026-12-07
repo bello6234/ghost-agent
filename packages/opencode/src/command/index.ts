@@ -110,18 +110,7 @@ const layer = Layer.effect(
         name: Default.GOAL,
         description: "work autonomously until the goal is verified complete",
         source: "command",
-        get template() {
-          return [
-            "Work autonomously until the following goal is completely fulfilled and verified:",
-            "",
-            "$ARGUMENTS",
-            "",
-            "Rules:",
-            "1. Break the goal into concrete deliverables and execute them end-to-end.",
-            "2. Do not stop early on partial progress—verify every deliverable with real tool output (tests, builds, or file checks).",
-            "3. When every deliverable is verified complete, report a concise summary with exact evidence.",
-          ].join("\n")
-        },
+        template: "[goal — execute autonomously & verify] $ARGUMENTS",
         hints: ["$ARGUMENTS"],
       }
       commands[Default.BTW] = {
