@@ -114,7 +114,7 @@ const layer = Layer.effect(
 
     const requireTargetAgent = Effect.fn("Orchestration.requireTargetAgent")(function* (
       agentName: string,
-      cfg: Awaited<ReturnType<Config.Interface["get"]>>,
+      cfg: Effect.Effect.Success<ReturnType<Config.Interface["get"]>>,
       opts?: { allowHidden?: boolean },
     ) {
       if (cfg.agent?.[agentName]?.disable) {
@@ -1043,7 +1043,7 @@ function parseTaskList(raw: unknown, maxWorkers: number): Array<{ title: string;
 }
 
 function buildChildPermission(input: {
-  cfg: Awaited<ReturnType<Config.Interface["get"]>>
+  cfg: Effect.Effect.Success<ReturnType<Config.Interface["get"]>>
   parentSessionPermission: PermissionV1.Ruleset
   subagent: Agent.Info
 }): PermissionV1.Ruleset {
