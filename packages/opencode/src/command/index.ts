@@ -128,14 +128,7 @@ const layer = Layer.effect(
         name: Default.BTW,
         description: "ask a quick side question without running tools or changing files",
         source: "command",
-        get template() {
-          return [
-            "Answer the following side question concisely and directly.",
-            "Do NOT run tools, edit files, or start a multi-step workflow unless explicitly asked.",
-            "",
-            "$ARGUMENTS",
-          ].join("\n")
-        },
+        template: "[btw] $ARGUMENTS",
         hints: ["$ARGUMENTS"],
       }
 
