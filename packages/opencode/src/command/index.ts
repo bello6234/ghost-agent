@@ -48,6 +48,7 @@ export const Default = {
   REVIEW: "review",
   SWARM: "swarm",
   TEAMWORK: "teamwork",
+  GOAL: "goal",
 } as const
 
 export interface Interface {
@@ -102,6 +103,24 @@ const layer = Layer.effect(
           "run staged spec -> implement -> review/verify workflow [--mode=auto|plan-only|implement] [--max-rounds=N] <objective>",
         source: "command",
         template: "$ARGUMENTS",
+        hints: ["$ARGUMENTS"],
+      }
+      commands[Default.GOAL] = {
+        name: Default.GOAL,
+        description: "work autonomously until the goal is verified complete",
+        source: "command",
+        get template() {
+          return [
+            "Work autonomously until the following goal is completely fulfilled and verified:",
+            "",
+            "$ARGUMENTS",
+            "",
+            "Rules:",
+            "1. Break the goal into concrete deliverables and execute them end-to-end.",
+            "2. Do not stop early on partial progress—verify every deliverable with real tool output (tests, builds, or file checks).",
+            "3. When every deliverable is verified complete, report a concise summary with exact evidence.",
+          ].join("\n")
+        },
         hints: ["$ARGUMENTS"],
       }
 
