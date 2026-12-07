@@ -634,19 +634,11 @@ const layer = Layer.effect(
 
       const defect = Cause.squash(exit.cause)
       const message = defect instanceof Error ? defect.message : String(defect)
-      part = yield* sessions.updatePart({
+      yield* sessions.updatePart({
         ...part,
-        state: {
-          status: "error",
-          error: message,
-          time: {
-            start: part.state.status === "running" ? part.state.time.start : startedAt,
-            end: endTime,
-          },
-          metadata: part.state.status === "pending" ? undefined : part.state.metadata,
-          input: part.state.input,
-        },
-      } satisfies SessionV1.ToolPart)
+        text: `${directive.kind} failed: ${message}`,
+        time: { start: startedAt, end: endTime },
+      } satisfies SessionV1.TextPart)
 
       yield* sessions.updatePart({
         id: PartID.ascending(),
@@ -1619,7 +1611,7 @@ const layer = Layer.effect(
     const loop: (input: LoopInput) => Effect.Effect<SessionV1.WithParts> = Effect.fn("SessionPrompt.loop")(function* (
       input: LoopInput,
     ) {
-      return yield* state.ensureRunning(input.sessionID, lastAssistant(input.sessionID), runLoop(input.sessionID))
+      return yield* state.ensureRunning(input.sessionID, lastAssistant(input.sessionID), runLoop(input.sessionID).pipe(Effect.orDie))
     })
 
     const shell: (input: ShellInput) => Effect.Effect<SessionV1.WithParts, Session.BusyError> = Effect.fn(
