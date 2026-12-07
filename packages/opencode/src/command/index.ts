@@ -49,6 +49,7 @@ export const Default = {
   SWARM: "swarm",
   TEAMWORK: "teamwork",
   GOAL: "goal",
+  BTW: "btw",
 } as const
 
 export interface Interface {
@@ -119,6 +120,20 @@ const layer = Layer.effect(
             "1. Break the goal into concrete deliverables and execute them end-to-end.",
             "2. Do not stop early on partial progress—verify every deliverable with real tool output (tests, builds, or file checks).",
             "3. When every deliverable is verified complete, report a concise summary with exact evidence.",
+          ].join("\n")
+        },
+        hints: ["$ARGUMENTS"],
+      }
+      commands[Default.BTW] = {
+        name: Default.BTW,
+        description: "ask a quick side question without running tools or changing files",
+        source: "command",
+        get template() {
+          return [
+            "Answer the following side question concisely and directly.",
+            "Do NOT run tools, edit files, or start a multi-step workflow unless explicitly asked.",
+            "",
+            "$ARGUMENTS",
           ].join("\n")
         },
         hints: ["$ARGUMENTS"],
