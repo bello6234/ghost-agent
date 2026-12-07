@@ -65,6 +65,7 @@ export const ParsedSwarmArgs = Schema.Union([
     workers: Schema.Int,
     agent: Schema.String,
     timeoutMs: Schema.optional(Schema.Int),
+    model: Schema.optional(Schema.String),
     failFast: Schema.Boolean,
   }),
 ])
@@ -81,6 +82,7 @@ export const ParsedTeamworkArgs = Schema.Union([
     maxRounds: Schema.Int,
     workers: Schema.Int,
     timeoutMs: Schema.optional(Schema.Int),
+    model: Schema.optional(Schema.String),
   }),
 ])
 export type ParsedTeamworkArgs = Schema.Schema.Type<typeof ParsedTeamworkArgs>

@@ -175,6 +175,7 @@ export function parseSwarmArgs(raw: string): ParsedSwarmArgs {
   let workers = 4
   let agent = "general"
   let timeoutMs: number | undefined
+  let model: string | undefined
   let failFast = false
   let stopFlags = false
 
@@ -212,6 +213,13 @@ export function parseSwarmArgs(raw: string): ParsedSwarmArgs {
       i = read.nextIndex
       continue
     }
+    if (name === "--model") {
+      const read = readFlagValue(token, tokens, i, command)
+      if (!read.value.trim()) fail(command, "--model cannot be empty")
+      model = read.value.trim()
+      i = read.nextIndex
+      continue
+    }
     if (name === "--fail-fast") {
       if (token.value.includes("=")) {
         const val = token.value.slice(token.value.indexOf("=") + 1)
@@ -236,6 +244,7 @@ export function parseSwarmArgs(raw: string): ParsedSwarmArgs {
     workers,
     agent,
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    ...(model !== undefined ? { model } : {}),
     failFast,
   }
 }
@@ -250,6 +259,7 @@ export function parseTeamworkArgs(raw: string): ParsedTeamworkArgs {
   let maxRounds = 2
   let workers = 3
   let timeoutMs: number | undefined
+  let model: string | undefined
   let stopFlags = false
 
   for (let i = 0; i < tokens.length; i++) {
@@ -294,6 +304,13 @@ export function parseTeamworkArgs(raw: string): ParsedTeamworkArgs {
       i = read.nextIndex
       continue
     }
+    if (name === "--model") {
+      const read = readFlagValue(token, tokens, i, command)
+      if (!read.value.trim()) fail(command, "--model cannot be empty")
+      model = read.value.trim()
+      i = read.nextIndex
+      continue
+    }
 
     fail(command, `Unknown flag: ${name}`)
   }
@@ -305,6 +322,7 @@ export function parseTeamworkArgs(raw: string): ParsedTeamworkArgs {
     maxRounds,
     workers,
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    ...(model !== undefined ? { model } : {}),
   }
 }
 

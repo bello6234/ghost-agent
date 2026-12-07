@@ -538,11 +538,18 @@ const layer = Layer.effect(
           } satisfies SessionV1.TextPart)) as SessionV1.TextPart
         })
 
-      const execModel = {
-        providerID: model.providerID,
-        modelID: model.id,
-        variant: lastUser.model.variant,
-      }
+      const parsedWorkerModel = directive.args.model ? Provider.parseModel(directive.args.model) : undefined
+      const execModel = parsedWorkerModel
+        ? {
+            providerID: parsedWorkerModel.providerID,
+            modelID: parsedWorkerModel.modelID,
+            variant: undefined,
+          }
+        : {
+            providerID: model.providerID,
+            modelID: model.id,
+            variant: lastUser.model.variant,
+          }
 
       const runWorkflow: Effect.Effect<
         import("../orchestration/types").SwarmResult | import("../orchestration/types").TeamworkResult,
