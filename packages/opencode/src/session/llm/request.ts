@@ -198,6 +198,10 @@ export const prepare = Effect.fn("LLMRequestPrep.prepare")(function* (input: Pre
         : {
             "x-session-affinity": input.sessionID,
             "X-Session-Id": input.sessionID,
+            "X-Ghost-Agent": input.agent.name,
+            "X-Ghost-Phase": input.small ? "small" : (input.agent.mode ?? "primary"),
+            "X-Ghost-Context-Limit": String(input.model.limit.context),
+            "X-Ghost-Output-Max": String(params.maxOutputTokens ?? input.model.limit.output ?? 8192),
             "User-Agent": USER_AGENT,
           }),
       ...(input.parentSessionID ? { "x-parent-session-id": input.parentSessionID } : {}),
