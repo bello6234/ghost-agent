@@ -31,3 +31,72 @@ Environment variables use the `GHOST_` prefix (`OPENCODE_` variables are still a
 Ghost can still connect to OpenCode Zen and OpenCode Go (provider id `opencode`) and to the OpenCode models catalog.
 Those are third-party services run by the OpenCode team; their terms apply and may restrict non-OpenCode clients.
 Other providers and local models work independently of them.
+
+---
+
+## Token, Context & KV-Cache Optimization
+
+Standard CLI coding agents burn through tokens quickly on long sessions due to broken KV prefix caches, uncapped tool outputs, bloated instruction files, re-sent reasoning blocks, and runaway compaction loops.
+
+**Ghost** ships with a DeepSeek-optimized context and token management layer baked directly into the binary—no external proxies or manual prompt trimming required.
+
+### Summary of Impact
+
+| Metric | Before | After |
+| :--- | :--- | :--- |
+| **KV Prefix Cache** | Invalidated frequently by dynamic dates, unsorted MCP schemas, and in-place message mutations | Byte-identical prefix preserved across turns for consistent DeepSeek cache hits (up to ~90% input cost reduction on cached tokens) |
+| **Turn-1 Prompt Baseline** | ~14.7K–16.7K tokens (bloated by deprecated `CONTEXT.md`, verbose skill lists, and uncapped instructions) | Trimmed by dropping deprecated `CONTEXT.md` (~8K tokens), compacting skill indexing, and capping instruction files |
+| **Multi-Turn Reasoning Overhead** | `reasoning_content` accumulated on every assistant turn indefinitely | Retained only for the active tool-call turn; stripped on completed older turns |
+| **Tool Output Spikes** | Post-hook tool outputs could bypass truncation and blow up context | Hard-capped and sanitized immediately after `tool.execute.after` |
+| **Auto-Compaction Stability** | Could collapse threshold to `0` and enter infinite compaction loops | Strictly clamped thresholds with a 2-turn cooldown and baseline growth guard |
+
+---
+
+### Architectural Changes
+
+#### 1. KV Prefix Cache Protection
+DeepSeek's automatic KV caching requires the prompt prefix (system prompt + tool definitions + earlier messages) to remain byte-for-byte identical between turns. Ghost eliminates every silent cache-buster in the pipeline:
+* **Static System Prompts (`packages/opencode/src/session/system.ts`):** Removed dynamic timestamps/dates from the system prompt and disabled destructive history pruning that shifts earlier message indices.
+* **Deterministic MCP Tool Ordering (`packages/opencode/src/session/tools.ts`):** Sorts MCP tool schemas alphabetically by name prior to serialization so fluctuating server registration order never invalidates the prefix cache.
+* **Immutable Reminder Injection (`packages/opencode/src/session/reminders.ts`):** Replaced in-place `userMessage.parts.push()` mutations with a deduplicated shallow copy so historical user messages are never modified retroactively.
+
+#### 2. Context Ceiling & Anti-Loop Compaction Guard
+* **Clamped Compaction Thresholds (`packages/opencode/src/session/overflow.ts`, `compaction.ts`):** Enforces explicit context (`GHOST_MAX_CONTEXT`) and compaction (`GHOST_COMPACT_AT`) ceilings, fixing a calculation edge case where custom thresholds could collapse to `0`.
+* **Compaction Loop Prevention (`packages/opencode/src/session/prompt.ts`, `compaction.ts`):** Added a **2-turn cooldown** after compaction, a **baseline growth check** (preventing re-compaction if token count hasn't meaningfully grown), and clean loop exits on text-only assistant responses.
+* **Exit Crash Fix:** Resolved `err_96c23921` caused by an invalid `sessions.parts()` reference during session teardown.
+
+#### 3. Input, Instruction & Tool Output Capping
+* **Post-Hook Tool Sanitization (`packages/opencode/src/session/tools.ts`):** Runs `Truncate.sanitizeAndCap()` directly after `tool.execute.after` hooks so large command outputs, logs, or file reads cannot bypass the character ceiling.
+* **Instruction File Budgeting (`packages/opencode/src/session/instruction.ts`):** Removed deprecated `CONTEXT.md` auto-injection and applied a strict character ceiling (`GHOST_MAX_INSTRUCTION_CHARS`) to both root `AGENTS.md` files and subdirectory `<system-reminder>` injections triggered during file reads.
+* **Compact Skill Index (`packages/opencode/src/session/system.ts`):** Switched `Skill.fmt()` to `verbose: false`, replacing multi-line skill descriptions with a compact one-line index on Turn 1.
+
+#### 4. Reasoning / Thinking Token Control
+* **Turn-Scoped Reasoning Retention (`packages/opencode/src/provider/transform.ts`):** DeepSeek APIs require `reasoning_content` to remain intact for assistant messages within an active tool-call loop (`idx > lastUserIdx`), or the API returns a `400` error. Ghost preserves `reasoning_content` during the active turn and sends `""` for all completed older turns so thinking blocks do not compound across long conversations.
+* **Optional Thinking Toggle:** Supports `GHOST_DISABLE_THINKING=1` to omit reasoning tokens entirely for faster, lower-latency CLI responses.
+
+---
+
+### Configuration (Environment Variables)
+
+All defaults are compiled into the `ghost` binary and work out of the box. Override any limit per session or in your shell profile (`~/.zshrc` / `~/.bashrc`):
+
+| Variable | Default | Scope / File | Description |
+| :--- | :--- | :--- | :--- |
+| `GHOST_MAX_CONTEXT` | `32000` | `session/overflow.ts` | Maximum context window ceiling (tokens) |
+| `GHOST_COMPACT_AT` | `24000` | `session/overflow.ts` | Token threshold that triggers auto-compaction |
+| `GHOST_MAX_TOOL_CHARS` | `8000` | `session/tools.ts` | Max characters kept per tool output after execution hooks |
+| `GHOST_MAX_INSTRUCTION_CHARS` | `6000` | `session/instruction.ts` | Max characters per loaded instruction file (`AGENTS.md`, subdir `<system-reminder>`) |
+| `GHOST_DISABLE_THINKING` | `false` | `provider/transform.ts` | Set to `1` or `true` to disable `reasoning_content` |
+
+### Usage Examples
+
+~~~bash
+# Default optimized mode (32k max context, 24k compact trigger, 8k tool cap)
+ghost -m deepseek/deepseek-flash
+
+# Ultra-fast, low-latency mode (disable thinking/reasoning blocks)
+GHOST_DISABLE_THINKING=1 ghost -m deepseek/deepseek-flash
+
+# Heavy refactoring session (temporarily expand context & tool ceilings)
+GHOST_MAX_CONTEXT=64000 GHOST_COMPACT_AT=48000 GHOST_MAX_TOOL_CHARS=16000 ghost
+~~~
