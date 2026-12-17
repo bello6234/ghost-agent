@@ -6,8 +6,8 @@ import { ProviderTransform } from "@/provider/transform"
 import type { MessageV2 } from "./message-v2"
 
 const COMPACTION_BUFFER = 20_000
-export const DEFAULT_MAX_CONTEXT = 32_000
-export const DEFAULT_COMPACT_AT = 24_000
+export const DEFAULT_MAX_CONTEXT = 64_000
+export const DEFAULT_COMPACT_AT = 48_000
 
 function parsePositiveInt(raw: string | undefined, fallback: number) {
   if (!raw) return fallback
