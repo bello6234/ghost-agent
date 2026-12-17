@@ -192,7 +192,7 @@ export const resolve = Effect.fn("SessionTools.resolve")(function* (input: {
                   b.client + "\u0000" + b.name + "\u0000" + b.uri,
                 ),
               )
-            const content = JSON.stringify({ resources: filtered.map(formatMcpResource) }, null, 2)
+            const content = JSON.stringify({ resources: filtered.map(formatMcpResource) })
             const truncated = yield* truncate.output(content, {}, input.agent)
             const output = {
               title: parsed.server ? `MCP resources: ${parsed.server}` : "MCP resources",
@@ -275,7 +275,7 @@ export const resolve = Effect.fn("SessionTools.resolve")(function* (input: {
                   b.client + "\u0000" + b.name + "\u0000" + b.uriTemplate,
                 ),
               )
-            const content = JSON.stringify({ resourceTemplates: filtered.map(formatMcpResourceTemplate) }, null, 2)
+            const content = JSON.stringify({ resourceTemplates: filtered.map(formatMcpResourceTemplate) })
             const truncated = yield* truncate.output(content, {}, input.agent)
             const output = {
               title: parsed.server ? `MCP resource templates: ${parsed.server}` : "MCP resource templates",

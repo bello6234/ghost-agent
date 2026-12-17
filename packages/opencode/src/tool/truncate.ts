@@ -13,8 +13,37 @@ const RETENTION = Duration.days(7)
 
 export const MAX_LINES = 2000
 export const MAX_BYTES = 50 * 1024
+export const DEFAULT_MAX_TOOL_CHARS = 8000
 export const DIR = TRUNCATION_DIR
 export const GLOB = path.join(TRUNCATION_DIR, "*")
+
+const ANSI_REGEX = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
+
+export function maxToolChars() {
+  const raw = process.env.GHOST_MAX_TOOL_CHARS
+  if (!raw) return DEFAULT_MAX_TOOL_CHARS
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_MAX_TOOL_CHARS
+}
+
+export function sanitize(text: string) {
+  return text
+    .replace(ANSI_REGEX, "")
+    .replace(/[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+}
+
+export function sanitizeAndCap(text: string, maxChars = maxToolChars()) {
+  const clean = sanitize(text)
+  if (clean.length <= maxChars) return { content: clean, capped: false } as const
+  const headLen = Math.floor(maxChars * 0.6)
+  const tailLen = maxChars - headLen
+  const omitted = clean.length - headLen - tailLen
+  return {
+    content: `${clean.slice(0, headLen)}\n[...truncated ${omitted} chars...]\n${clean.slice(clean.length - tailLen)}`,
+    capped: true,
+  } as const
+}
 
 export type Result = { content: string; truncated: false } | { content: string; truncated: true; outputPath: string }
 
@@ -83,15 +112,19 @@ const layer = Layer.effect(
     })
 
     const output = Effect.fn("Truncate.output")(function* (text: string, options: Options = {}, agent?: Agent.Info) {
+      const cleaned = sanitize(text)
       const resolved = yield* limits()
       const maxLines = options.maxLines ?? resolved.maxLines
       const maxBytes = options.maxBytes ?? resolved.maxBytes
       const direction = options.direction ?? "head"
-      const lines = text.split("\n")
-      const totalBytes = Buffer.byteLength(text, "utf-8")
+      const lines = cleaned.split("\n")
+      const totalBytes = Buffer.byteLength(cleaned, "utf-8")
 
       if (lines.length <= maxLines && totalBytes <= maxBytes) {
-        return { content: text, truncated: false } as const
+        const capped = sanitizeAndCap(cleaned)
+        if (!capped.capped) return { content: cleaned, truncated: false } as const
+        const file = yield* write(cleaned)
+        return { content: capped.content, truncated: true, outputPath: file } as const
       }
 
       const out: string[] = []

@@ -129,16 +129,25 @@ function wrap<Parameters extends Schema.Decoder<unknown>, Result extends Metadat
           )
           const result = yield* execute(decoded as Schema.Schema.Type<Parameters>, ctx)
           if (result.metadata.truncated !== undefined) {
-            return result
+            const capped = Truncate.sanitizeAndCap(result.output)
+            return {
+              ...result,
+              output: capped.content,
+              metadata: {
+                ...result.metadata,
+                truncated: Boolean(result.metadata.truncated || capped.capped),
+              },
+            }
           }
           const agent = yield* agents.get(ctx.agent)
           const truncated = yield* truncate.output(result.output, {}, agent)
+          const capped = Truncate.sanitizeAndCap(truncated.content)
           return {
             ...result,
-            output: truncated.content,
+            output: capped.content,
             metadata: {
               ...result.metadata,
-              truncated: truncated.truncated,
+              truncated: truncated.truncated || capped.capped,
               ...(truncated.truncated && { outputPath: truncated.outputPath }),
             },
           }

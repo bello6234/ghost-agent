@@ -6,20 +6,34 @@ import { ProviderTransform } from "@/provider/transform"
 import type { MessageV2 } from "./message-v2"
 
 const COMPACTION_BUFFER = 20_000
+export const DEFAULT_MAX_CONTEXT = 32_000
+export const DEFAULT_COMPACT_AT = 24_000
+
+function parsePositiveInt(raw: string | undefined, fallback: number) {
+  if (!raw) return fallback
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+}
+
+export function maxContext() {
+  return parsePositiveInt(process.env.GHOST_MAX_CONTEXT, DEFAULT_MAX_CONTEXT)
+}
+
+export function compactAt() {
+  return parsePositiveInt(process.env.GHOST_COMPACT_AT, DEFAULT_COMPACT_AT)
+}
 
 export function usable(input: { cfg: ConfigV1.Info; model: Provider.Model; outputTokenMax?: number }) {
-  const context = input.model.limit.context
-  if (context === 0) return 0
+  const modelContext = input.model.limit.context
+  if (modelContext === 0) return 0
 
+  const context = Math.min(modelContext, maxContext())
   const maxOut = ProviderTransform.maxOutputTokens(input.model, input.outputTokenMax)
   const reserved = input.cfg.compaction?.reserved ?? Math.min(COMPACTION_BUFFER, maxOut)
-  if (input.model.limit.input) {
-    return Math.max(0, input.model.limit.input - reserved)
-  }
-  // Reserve extra reply headroom on tight-context models (<= 64k) so compaction fires
-  // before downstream free-tier caps (~15k-32k) are hit mid-loop.
-  const headroom = context <= 64_000 ? Math.max(maxOut + 4_096, Math.floor(context * 0.25)) : maxOut
-  return Math.max(0, context - headroom)
+  const baseUsable = input.model.limit.input
+    ? Math.max(0, Math.min(input.model.limit.input, context) - reserved)
+    : Math.max(0, context - (context <= 64_000 ? Math.max(maxOut + 4_096, Math.floor(context * 0.25)) : maxOut))
+  return Math.min(baseUsable, compactAt())
 }
 
 export function isOverflow(input: {

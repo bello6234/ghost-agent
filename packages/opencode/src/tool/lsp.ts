@@ -105,7 +105,7 @@ export const LspTool = Tool.define(
           return {
             title,
             metadata: { result },
-            output: result.length === 0 ? `No results found for ${args.operation}` : JSON.stringify(result, null, 2),
+            output: result.length === 0 ? `No results found for ${args.operation}` : JSON.stringify(result),
           }
         }).pipe(Effect.orDie),
     }

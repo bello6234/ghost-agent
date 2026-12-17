@@ -295,7 +295,7 @@ export const CodeModeTool = Tool.define(
         const output =
           typeof result.value === "string"
             ? result.value
-            : (JSON.stringify(result.value, null, 2) ?? String(result.value))
+            : (JSON.stringify(result.value) ?? String(result.value))
 
         return {
           title: CODE_MODE_TOOL,

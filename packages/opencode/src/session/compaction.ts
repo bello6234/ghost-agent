@@ -272,7 +272,8 @@ const layer = Layer.effect(
     // calls, then erases output of older tool calls to free context space
     const prune = Effect.fn("SessionCompaction.prune")(function* (input: { sessionID: SessionID }) {
       const cfg = yield* config.get()
-      if (cfg.compaction?.prune === false) return
+      // Disabled by default to preserve LLM prefix caching; only compact at threshold.
+      if (cfg.compaction?.prune !== true) return
       yield* Effect.logInfo("pruning")
 
       const msgs = yield* session
