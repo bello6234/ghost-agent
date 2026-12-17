@@ -180,3 +180,22 @@ Because Ghost's KV-cache optimizations push normal turns to ~85% cache hit rates
 2. **`agent.compaction.model`** in `ghost.json`.
 3. **Auto-default:** `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` whenever `NVIDIA_API_KEY` is found.
 4. **Runtime fallback:** If no NVIDIA key is present—or if the compaction model hits a `429` rate limit, times out, errors out, or returns a blank summary—Ghost cleans up any partial message and automatically retries compaction with your main session model so autonomous loops never stall.
+
+---
+
+## Why Ghost CLI vs. Stock OpenCode
+
+| Capability | Stock OpenCode | Ghost CLI (`v0.1.2-termux`) |
+| :--- | :--- | :--- |
+| **Long-Session KV Cache** | Cache frequently breaks on tool/context churn | **~84–85% sustained hit rate** (91–98% right after compaction) |
+| **Compaction Cost** | Paid by main model (`$0.0014–$0.0027` per compaction, ~35% of spend) | **$0.0000** via automatic free NVIDIA offloading (`nemotron-3.5-super-vl-120b-a12b`) |
+| **NVIDIA Key Setup** | Requires manual `ghost.json` provider config | **Zero-config**: read-only auto-detection from `~/.zshrc` / `~/.bashrc` |
+| **Compaction Resilience** | Fails or stalls on free-tier 429/timeout | **Automatic runtime fallback** to main model with stale-message cleanup |
+| **Context Ratcheting** | Can grow/loop aggressively on long runs | **Anti-ratcheting fix** keeps context tight across 300+ turns |
+| **Android / Termux** | No official standalone Termux ARM64 build | **Prebuilt standalone ARM64 musl binary** (`releases/latest`) — no PC needed |
+
+### Verified Live Benchmark (AutoCAD-CS, 348 Turns)
+* **Main model:** `deepseek/deepseek-flash`
+* **Auto-compactor:** `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` (**$0.0000** per compaction)
+* **KV-cache hit rate:** **84.5%** overall (`91–98%` immediately after compaction)
+* **Total spend:** **$0.2893** spent | **$0.8255** saved via caching & free compaction
