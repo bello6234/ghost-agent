@@ -6,7 +6,7 @@ Ghost is a fork of [OpenCode](https://github.com/anomalyco/opencode) (originally
 
 ## Status
 
-Work in progress rebrand. Prebuilt Termux binaries and install instructions are not published yet.
+Prebuilt Android/Termux ARM64 binaries are available on [GitHub Releases](https://github.com/bello6234/ghost-agent/releases/latest).
 
 ## Links
 
@@ -99,4 +99,39 @@ GHOST_DISABLE_THINKING=1 ghost -m deepseek/deepseek-flash
 
 # Heavy refactoring session (temporarily expand context & tool ceilings)
 GHOST_MAX_CONTEXT=64000 GHOST_COMPACT_AT=48000 GHOST_MAX_TOOL_CHARS=16000 ghost
+~~~
+
+---
+
+## Installation (Android / Termux ARM64)
+
+### Option 1: Prebuilt Binary (Recommended)
+
+Download the latest release (`ghost` + `ld-musl-aarch64.so.1`) and install the Termux launcher wrapper:
+
+~~~bash
+mkdir -p "$HOME/.ghost"
+curl -fsSL https://github.com/bello6234/ghost-agent/releases/latest/download/ghost-termux-arm64.tar.gz \
+  | tar -xz -C "$HOME/.ghost"
+chmod +x "$HOME/.ghost/ghost" "$HOME/.ghost/ld-musl-aarch64.so.1"
+
+cat <<'WRAP' > "$PREFIX/bin/ghost"
+#!/data/data/com.termux/files/usr/bin/sh
+exec "$HOME/.ghost/ld-musl-aarch64.so.1" "$HOME/.ghost/ghost" "$@"
+WRAP
+chmod +x "$PREFIX/bin/ghost"
+
+ghost --version
+~~~
+
+### Option 2: Build from Source in Termux
+
+Requires `git`, `bun`, and `python3` in Termux:
+
+~~~bash
+git clone -b ghost-rebrand https://github.com/bello6234/ghost-agent.git ~/ghost-src
+cd ~/ghost-src/packages/opencode
+bun run script/build.ts --target=linux-arm64-musl --skip-embed-web-ui
+cp dist/opencode-linux-arm64-musl/bin/ghost "$HOME/.ghost/ghost"
+chmod +x "$HOME/.ghost/ghost"
 ~~~
