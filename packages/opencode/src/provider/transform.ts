@@ -324,17 +324,21 @@ function normalizeMessages(
     model.api.npm !== "@openrouter/ai-sdk-provider"
   ) {
     const field = model.capabilities.interleaved.field
-    return msgs.map((msg) => {
+    const disableThinking =
+      process.env.GHOST_DISABLE_THINKING === "1" || process.env.GHOST_DISABLE_THINKING?.toLowerCase() === "true"
+    const lastUserIdx = msgs.findLastIndex((m) => m.role === "user")
+    return msgs.map((msg, idx) => {
       if (msg.role === "assistant" && Array.isArray(msg.content)) {
+        const isCurrentTurn = idx > lastUserIdx
         const reasoningParts = msg.content.filter((part: any) => part.type === "reasoning")
-        const reasoningText = reasoningParts.map((part: any) => part.text).join("")
+        const reasoningText =
+          !disableThinking && isCurrentTurn ? reasoningParts.map((part: any) => part.text).join("") : ""
 
         // Filter out reasoning parts from content
         const filteredContent = msg.content.filter((part: any) => part.type !== "reasoning")
 
-        // Include reasoning_content | reasoning_details directly on the message for all assistant messages.
-        // Always set the field even when empty — some providers (e.g. DeepSeek) may return empty
-        // reasoning_content which still needs to be sent back in subsequent requests.
+        // Keep reasoning_content intact within the active tool-call turn (required by DeepSeek),
+        // and send empty string for completed older turns to avoid re-sending old reasoning tokens.
         return {
           ...msg,
           content: filteredContent,

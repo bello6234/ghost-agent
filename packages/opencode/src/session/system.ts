@@ -104,7 +104,7 @@ const layer = Layer.effect(
 
         const list = yield* skill.available(agent)
 
-        return ["Use `skill` to load matching workflows:", Skill.fmt(list, { verbose: true })].join("\n")
+        return ["Use `skill` to load matching workflows:", Skill.fmt(list, { verbose: false })].join("\n")
       }),
 
       mcp: Effect.fn("SystemPrompt.mcp")(function* (agent: Agent.Info, permission?: PermissionV1.Ruleset) {

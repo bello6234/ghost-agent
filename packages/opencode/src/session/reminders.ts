@@ -24,8 +24,12 @@ export const apply = Effect.fn("SessionReminders.apply")(function* (input: {
   if (!userMessage) return input.messages
 
   if (!flags.experimentalPlanMode) {
-    if (input.agent.name === "plan") {
-      userMessage.parts.push({
+    const extra: SessionV1.Part[] = []
+    const hasText = (text: string) =>
+      userMessage.parts.some((p) => p.type === "text" && p.synthetic && p.text === text)
+
+    if (input.agent.name === "plan" && !hasText(PROMPT_PLAN)) {
+      extra.push({
         id: PartID.ascending(),
         messageID: userMessage.info.id,
         sessionID: userMessage.info.sessionID,
@@ -35,8 +39,8 @@ export const apply = Effect.fn("SessionReminders.apply")(function* (input: {
       })
     }
     const wasPlan = input.messages.some((msg) => msg.info.role === "assistant" && msg.info.agent === "plan")
-    if (wasPlan && input.agent.name === "build") {
-      userMessage.parts.push({
+    if (wasPlan && input.agent.name === "build" && !hasText(BUILD_SWITCH)) {
+      extra.push({
         id: PartID.ascending(),
         messageID: userMessage.info.id,
         sessionID: userMessage.info.sessionID,
@@ -45,7 +49,10 @@ export const apply = Effect.fn("SessionReminders.apply")(function* (input: {
         synthetic: true,
       })
     }
-    return input.messages
+    if (extra.length === 0) return input.messages
+    return input.messages.map((msg) =>
+      msg === userMessage ? { ...msg, parts: [...msg.parts, ...extra] } : msg,
+    )
   }
 
   const assistantMessage = input.messages.findLast((msg) => msg.info.role === "assistant")

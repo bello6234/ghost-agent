@@ -14,6 +14,22 @@ import { Global } from "@ghost-ai/core/global"
 import type { MessageV2 } from "./message-v2"
 import type { MessageID } from "./schema"
 
+const DEFAULT_MAX_INSTRUCTION_CHARS = 6000
+
+function maxInstructionChars() {
+  const raw = process.env.GHOST_MAX_INSTRUCTION_CHARS
+  if (!raw) return DEFAULT_MAX_INSTRUCTION_CHARS
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_MAX_INSTRUCTION_CHARS
+}
+
+function capInstruction(text: string) {
+  const limit = maxInstructionChars()
+  if (text.length <= limit) return text
+  const omitted = text.length - limit
+  return `${text.slice(0, limit)}\n[...truncated ${omitted} chars...]`
+}
+
 function extract(messages: SessionV1.WithParts[]) {
   const paths = new Set<string>()
   for (const msg of messages) {
@@ -64,7 +80,6 @@ const layer: Layer.Layer<
     const instructionFiles = [
       "AGENTS.md",
       ...(!flags.disableClaudeCodePrompt ? ["CLAUDE.md"] : []),
-      "CONTEXT.md", // deprecated
     ]
 
     const state = yield* InstanceState.make(
@@ -89,7 +104,8 @@ const layer: Layer.Layer<
     })
 
     const read = Effect.fnUntraced(function* (filepath: string) {
-      return yield* fs.readFileString(filepath).pipe(Effect.catch(() => Effect.succeed("")))
+      const content = yield* fs.readFileString(filepath).pipe(Effect.catch(() => Effect.succeed("")))
+      return content ? capInstruction(content) : ""
     })
 
     const fetch = Effect.fnUntraced(function* (url: string) {
