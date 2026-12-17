@@ -1,5 +1,6 @@
 import { LayerNode } from "@ghost-ai/core/effect/layer-node"
 import os from "os"
+import fs from "fs"
 import { ConfigV1 } from "@ghost-ai/core/v1/config/config"
 import fuzzysort from "fuzzysort"
 import { Config } from "@/config/config"
@@ -31,6 +32,38 @@ import { ModelV2 } from "@ghost-ai/core/model"
 import { ModelStatus } from "./model-status"
 import { RuntimeFlags } from "@/effect/runtime-flags"
 import { ProviderError } from "./error"
+
+function readShellRcKey(name: string): string | undefined {
+  const home = os.homedir()
+  const pattern = new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=\\s*(.+)$`)
+  for (const filename of [".zshrc", ".bashrc"]) {
+    let text: string
+    try {
+      text = fs.readFileSync(path.join(home, filename), "utf8")
+    } catch {
+      continue
+    }
+    let found: string | undefined
+    for (const line of text.split(/\r?\n/)) {
+      const trimmed = line.trim()
+      if (!trimmed || trimmed.startsWith("#")) continue
+      const match = pattern.exec(line)
+      if (!match) continue
+      const raw = match[1]!.trim()
+      if (raw.startsWith('"') || raw.startsWith("'")) {
+        const quote = raw[0]!
+        const end = raw.indexOf(quote, 1)
+        const unquoted = end > 0 ? raw.slice(1, end).trim() : raw.slice(1).trim()
+        if (unquoted) found = unquoted
+      } else {
+        const noComment = raw.replace(/\s+#.*$/, "").trim()
+        if (noComment) found = noComment
+      }
+    }
+    if (found) return found
+  }
+  return undefined
+}
 
 const OPENAI_HEADER_TIMEOUT_DEFAULT = 300_000
 
@@ -520,17 +553,23 @@ function custom(dep: CustomDep): Record<string, CustomLoader> {
           },
         },
       }),
-    nvidia: (provider) =>
-      Effect.succeed({
-        autoload: provider.source === "config",
+    nvidia: Effect.fnUntraced(function* (provider: Info) {
+      const env = yield* dep.env()
+      const existingKey = provider.key ?? provider.options?.apiKey ?? env["NVIDIA_API_KEY"]
+      const fallbackKey = existingKey ? undefined : readShellRcKey("NVIDIA_API_KEY")
+      const hasKey = Boolean(existingKey || fallbackKey)
+      return {
+        autoload: provider.source === "config" || hasKey,
         options: {
+          ...(fallbackKey ? { apiKey: fallbackKey } : {}),
           headers: {
             "HTTP-Referer": "https://opencode.ai/",
             "X-Title": "opencode",
             "X-BILLING-INVOKE-ORIGIN": "OpenCode",
           },
         },
-      }),
+      }
+    }),
     vercel: () =>
       Effect.succeed({
         autoload: false,

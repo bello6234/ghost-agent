@@ -84,6 +84,24 @@ const serialize = (message: SessionV1.WithParts) => {
     .join("\n")
 }
 
+const DEFAULT_FREE_COMPACT_MODEL = {
+  providerID: ProviderV2.ID.make("nvidia"),
+  modelID: ModelV2.ID.make("nvidia/nemotron-3.5-super-vl-120b-a12b"),
+}
+
+function parseCompactModel() {
+  const raw = process.env.GHOST_COMPACT_MODEL?.trim()
+  if (!raw) return undefined
+  const lower = raw.toLowerCase()
+  if (lower === "main" || lower === "off" || lower === "none") return "main" as const
+  const slash = raw.indexOf("/")
+  if (slash <= 0 || slash === raw.length - 1) return undefined
+  return {
+    providerID: ProviderV2.ID.make(raw.slice(0, slash)),
+    modelID: ModelV2.ID.make(raw.slice(slash + 1)),
+  }
+}
+
 function summaryText(message: SessionV1.WithParts) {
   const text = message.parts
     .filter((part): part is SessionV1.TextPart => part.type === "text")
@@ -369,9 +387,29 @@ const layer = Layer.effect(
       }
 
       const agent = yield* agents.get("compaction")
-      const model = agent.model
-        ? yield* provider.getModel(agent.model.providerID, agent.model.modelID).pipe(Effect.orDie)
-        : yield* provider.getModel(userMessage.model.providerID, userMessage.model.modelID).pipe(Effect.orDie)
+      const mainModel = yield* provider
+        .getModel(userMessage.model.providerID, userMessage.model.modelID)
+        .pipe(Effect.orDie)
+      const envOverride = parseCompactModel()
+      const explicitSpec = envOverride === "main" ? undefined : (envOverride ?? agent.model)
+      const overrideSpec = envOverride === "main" ? undefined : (explicitSpec ?? DEFAULT_FREE_COMPACT_MODEL)
+      const overrideModel = overrideSpec
+        ? yield* provider.getModel(overrideSpec.providerID, overrideSpec.modelID).pipe(
+            Effect.catch((err) => {
+              if (explicitSpec) {
+                const label = `${overrideSpec.providerID}/${overrideSpec.modelID}`
+                process.stderr.write(
+                  `[compaction] override model ${label} unavailable (${String(err)}), using ${mainModel.providerID}/${mainModel.id}\n`,
+                )
+              }
+              return Effect.succeed(undefined)
+            }),
+          )
+        : undefined
+      const usingOverride =
+        overrideModel !== undefined &&
+        (overrideModel.providerID !== mainModel.providerID || overrideModel.id !== mainModel.id)
+      const model = overrideModel ?? mainModel
       const cfg = yield* config.get()
       const history = compactionPart && messages.at(-1)?.info.id === input.parentID ? messages.slice(0, -1) : messages
       const prior = completedCompactions(history)
@@ -403,62 +441,103 @@ const layer = Layer.effect(
           .filter(Boolean)
           .join("\n\n")
       const ctx = yield* InstanceState.context
-      const msg: SessionV1.Assistant = {
-        id: MessageID.ascending(),
-        role: "assistant",
-        parentID: input.parentID,
-        sessionID: input.sessionID,
-        mode: "compaction",
-        agent: "compaction",
-        variant: userMessage.model.variant,
-        summary: true,
-        path: {
-          cwd: ctx.directory,
-          root: ctx.worktree,
-        },
-        cost: 0,
-        tokens: {
-          output: 0,
-          input: 0,
-          reasoning: 0,
-          cache: { read: 0, write: 0 },
-        },
-        modelID: model.id,
-        providerID: model.providerID,
-        time: {
-          created: Date.now(),
-        },
-      }
-      yield* session.updateMessage(msg)
-      const processor = yield* processors.create({
-        assistantMessage: msg,
-        sessionID: input.sessionID,
-        model,
-      })
-      const result = yield* processor.process({
-        user: userMessage,
-        agent,
-        sessionID: input.sessionID,
-        tools: {},
-        system: [],
-        messages: [
-          {
-            role: "user",
-            content: [
+      const promptText = [
+        nextPrompt,
+        ...(compacting.prompt ? ["The following is the conversation history:", conversation] : []),
+      ]
+        .filter(Boolean)
+        .join("\n\n")
+
+      const runWithModel = (target: Provider.Model, catchErrors: boolean) =>
+        Effect.gen(function* () {
+          const msg: SessionV1.Assistant = {
+            id: MessageID.ascending(),
+            role: "assistant",
+            parentID: input.parentID,
+            sessionID: input.sessionID,
+            mode: "compaction",
+            agent: "compaction",
+            variant: userMessage.model.variant,
+            summary: true,
+            path: {
+              cwd: ctx.directory,
+              root: ctx.worktree,
+            },
+            cost: 0,
+            tokens: {
+              output: 0,
+              input: 0,
+              reasoning: 0,
+              cache: { read: 0, write: 0 },
+            },
+            modelID: target.id,
+            providerID: target.providerID,
+            time: {
+              created: Date.now(),
+            },
+          }
+          yield* session.updateMessage(msg)
+          const processor = yield* processors.create({
+            assistantMessage: msg,
+            sessionID: input.sessionID,
+            model: target,
+          })
+          const processEffect = processor.process({
+            user: userMessage,
+            agent,
+            sessionID: input.sessionID,
+            tools: {},
+            system: [],
+            messages: [
               {
-                type: "text",
-                text: [
-                  nextPrompt,
-                  ...(compacting.prompt ? ["The following is the conversation history:", conversation] : []),
-                ]
-                  .filter(Boolean)
-                  .join("\n\n"),
+                role: "user",
+                content: [{ type: "text", text: promptText }],
               },
             ],
-          },
-        ],
-        model,
-      })
+            model: target,
+          })
+          const result = catchErrors
+            ? yield* processEffect.pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("compaction override model threw", {
+                    model: `${target.providerID}/${target.id}`,
+                    cause: String(cause),
+                  }).pipe(Effect.as("stop" as const)),
+                ),
+              )
+            : yield* processEffect
+          return { msg, processor, result }
+        })
+
+      let attempt = yield* runWithModel(model, usingOverride)
+      if (usingOverride) {
+        const persisted = (yield* session.messages({ sessionID: input.sessionID })).findLast(
+          (m) => m.info.id === attempt.msg.id,
+        )
+        const blank = !persisted || !summaryText(persisted)
+        const failed = attempt.result !== "continue" || Boolean(attempt.processor.message.error) || blank
+        if (failed) {
+          const reason = attempt.processor.message.error
+            ? String(attempt.processor.message.error.name ?? "error")
+            : blank
+              ? "empty summary"
+              : attempt.result
+          yield* Effect.logWarning("compaction override failed, falling back to main model", {
+            override: `${model.providerID}/${model.id}`,
+            fallback: `${mainModel.providerID}/${mainModel.id}`,
+            reason,
+          })
+          process.stderr.write(
+            `[compaction] override ${model.providerID}/${model.id} failed (${reason}), retrying with ${mainModel.providerID}/${mainModel.id}\n`,
+          )
+          // Remove the failed/partial override message so no stale parts leak into the retry.
+          yield* session
+            .removeMessage({ sessionID: input.sessionID, messageID: attempt.msg.id })
+            .pipe(Effect.ignore)
+          attempt = yield* runWithModel(mainModel, false)
+        }
+      }
+      const { processor, result } = attempt
 
       if (result === "compact") {
         processor.message.error = new SessionV1.ContextOverflowError({

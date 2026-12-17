@@ -158,3 +158,25 @@ Measured directly from Ghost's local SQLite WAL database on Android/Termux ARM64
 * **Post-compaction prefix survival:** Every turn immediately following compaction consistently re-hit **`12.2K–12.3K`** cached tokens, confirming the static system prompt and sorted MCP tool schemas stay byte-identical across compactions.
 * **Fresh session Turn-1 hit:** Starting a brand-new session in the same repo immediately hit **`98%`** cache (`12.0K` hit / `253` miss, `$0.0001`).
 * **Subagent / swarm Turn-1 hit:** Spawned swarm workers inherited the main prefix immediately at **`97%`** cache hit (`10.2K` hit / `283` miss, `$0.0001`).
+
+---
+
+## Free Compaction Offloading (NVIDIA)
+
+Because Ghost's KV-cache optimizations push normal turns to ~85% cache hit rates, uncached auto-compaction calls can make up ~35% of long-session spend. Ghost automatically offloads compaction to a free NVIDIA model while keeping your main model (e.g., DeepSeek) untouched for all normal coding turns.
+
+### Quick Setup
+1. Grab a free API key from [build.nvidia.com](https://build.nvidia.com/settings/api-keys).
+2. Add it to your `~/.zshrc` or `~/.bashrc`:
+   ```bash
+   export NVIDIA_API_KEY="nvapi-..."
+   ```
+3. Run `ghost` normally. Even if `NVIDIA_API_KEY` isn't exported in the current shell or configured in `ghost.json`, Ghost performs a read-only check of `~/.zshrc` and `~/.bashrc`, autoloads NVIDIA, and routes auto-compaction to `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` at **$0**.
+
+### Override Priority & Automatic Fallback
+1. **`GHOST_COMPACT_MODEL` env var** (highest priority):
+   - Set to any `"provider/model"` (e.g., `GHOST_COMPACT_MODEL="nvidia/poolside/laguna-xs-2.1" ghost`).
+   - Set to `main`, `off`, or `none` to disable offloading and always compact with the main session model.
+2. **`agent.compaction.model`** in `ghost.json`.
+3. **Auto-default:** `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` whenever `NVIDIA_API_KEY` is found.
+4. **Runtime fallback:** If no NVIDIA key is present—or if the compaction model hits a `429` rate limit, times out, errors out, or returns a blank summary—Ghost cleans up any partial message and automatically retries compaction with your main session model so autonomous loops never stall.
