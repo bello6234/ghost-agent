@@ -48,10 +48,13 @@ export function canAutoCompact(input: {
   )
   if (lastSummaryIdx === -1) return true
 
+  const summaryMsg = input.messages[lastSummaryIdx]!
   let normalTurns = 0
   let firstPostCompactionTokens: number | undefined
   for (let i = lastSummaryIdx + 1; i < input.messages.length; i++) {
     const msg = input.messages[i]
+    // Skip pre-compaction tail messages reordered after the summary by MessageV2.filterCompacted
+    if (msg.info.id <= summaryMsg.info.id) continue
     if (msg.info.role !== "assistant" || msg.info.summary === true || !msg.info.finish) continue
     normalTurns++
     if (firstPostCompactionTokens === undefined) {
