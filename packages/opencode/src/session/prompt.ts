@@ -1436,7 +1436,7 @@ const layer = Layer.effect(
           if (
             lastFinished &&
             lastFinished.summary !== true &&
-            (yield* compaction.isOverflow({ tokens: lastFinished.tokens, model }))
+            (yield* compaction.isOverflow({ tokens: lastFinished.tokens, model, messages: msgs }))
           ) {
             yield* compaction.create({ sessionID, agent: lastUser.agent, model: lastUser.model, auto: true })
             continue
@@ -1593,13 +1593,32 @@ const layer = Layer.effect(
 
             if (result === "stop") return "break" as const
             if (result === "compact") {
-              yield* compaction.create({
-                sessionID,
-                agent: lastUser.agent,
-                model: lastUser.model,
-                auto: true,
-                overflow: !handle.message.finish,
-              })
+              const latest = (yield* sessions.messages({ sessionID })).findLast((m) => m.info.id === handle.message.id)
+              const finishedCleanly =
+                Boolean(handle.message.finish) &&
+                !["tool-calls", "unknown"].includes(handle.message.finish!) &&
+                !(latest?.parts ?? []).some(
+                  (part) =>
+                    part.type === "tool" &&
+                    !part.metadata?.providerExecuted &&
+                    !part.metadata?.orchestration &&
+                    !isOrphanedInterruptedTool(part),
+                )
+              // Do not wake up a finished text-only turn with auto-compaction + auto-continue.
+              if (finishedCleanly) return "break" as const
+              const hardOverflow = !handle.message.finish
+              const shouldCompact =
+                hardOverflow ||
+                (yield* compaction.isOverflow({ tokens: handle.message.tokens, model, messages: msgs }))
+              if (shouldCompact) {
+                yield* compaction.create({
+                  sessionID,
+                  agent: lastUser.agent,
+                  model: lastUser.model,
+                  auto: true,
+                  overflow: hardOverflow,
+                })
+              }
             }
             return "continue" as const
           }).pipe(

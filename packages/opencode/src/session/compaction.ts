@@ -14,7 +14,7 @@ import { NotFoundError } from "@/storage/storage"
 
 import { Effect, Layer, Context } from "effect"
 import { InstanceState } from "@/effect/instance-state"
-import { isOverflow as overflow, usable } from "./overflow"
+import { canAutoCompact, isOverflow as overflow, tokenCount, usable } from "./overflow"
 import { serviceUse } from "@ghost-ai/core/effect/service-use"
 import { RuntimeFlags } from "@/effect/runtime-flags"
 import { EventV2Bridge } from "@/event-v2-bridge"
@@ -166,6 +166,7 @@ export interface Interface {
   readonly isOverflow: (input: {
     tokens: SessionV1.Assistant["tokens"]
     model: Provider.Model
+    messages?: SessionV1.WithParts[]
   }) => Effect.Effect<boolean>
   readonly prune: (input: { sessionID: SessionID }) => Effect.Effect<void>
   readonly process: (input: {
@@ -203,13 +204,24 @@ const layer = Layer.effect(
     const isOverflow = Effect.fn("SessionCompaction.isOverflow")(function* (input: {
       tokens: SessionV1.Assistant["tokens"]
       model: Provider.Model
+      messages?: SessionV1.WithParts[]
     }) {
-      return overflow({
-        cfg: yield* config.get(),
+      const cfg = yield* config.get()
+      const threshold = usable({ cfg, model: input.model, outputTokenMax: flags.outputTokenMax })
+      const hit = overflow({
+        cfg,
         tokens: input.tokens,
         model: input.model,
         outputTokenMax: flags.outputTokenMax,
       })
+      if (!hit) return false
+      if (input.messages && !canAutoCompact({ messages: input.messages, tokens: input.tokens, threshold })) {
+        return false
+      }
+      const count = tokenCount(input.tokens)
+      yield* Effect.logInfo("compaction threshold reached", { tokens: count, threshold })
+      process.stderr.write(`[compaction] auto-compact triggered (${count} >= ${threshold} tokens)\n`)
+      return true
     })
 
     const estimate = Effect.fn("SessionCompaction.estimate")(function* (input: {

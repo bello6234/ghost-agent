@@ -28,12 +28,48 @@ export function usable(input: { cfg: ConfigV1.Info; model: Provider.Model; outpu
   if (modelContext === 0) return 0
 
   const context = Math.min(modelContext, maxContext())
-  const maxOut = ProviderTransform.maxOutputTokens(input.model, input.outputTokenMax)
-  const reserved = input.cfg.compaction?.reserved ?? Math.min(COMPACTION_BUFFER, maxOut)
-  const baseUsable = input.model.limit.input
-    ? Math.max(0, Math.min(input.model.limit.input, context) - reserved)
-    : Math.max(0, context - (context <= 64_000 ? Math.max(maxOut + 4_096, Math.floor(context * 0.25)) : maxOut))
-  return Math.min(baseUsable, compactAt())
+  const ceiling = Math.max(4_000, context - 1_024)
+  return Math.min(Math.max(4_000, compactAt()), ceiling)
+}
+
+export function tokenCount(tokens: SessionV1.Assistant["tokens"]) {
+  return tokens.total || tokens.input + tokens.output + tokens.cache.read + tokens.cache.write
+}
+
+export const MIN_TURNS_BETWEEN_COMPACTIONS = 2
+
+export function canAutoCompact(input: {
+  messages: SessionV1.WithParts[]
+  tokens: SessionV1.Assistant["tokens"]
+  threshold: number
+}) {
+  const lastSummaryIdx = input.messages.findLastIndex(
+    (m) => m.info.role === "assistant" && m.info.summary === true,
+  )
+  if (lastSummaryIdx === -1) return true
+
+  let normalTurns = 0
+  let firstPostCompactionTokens: number | undefined
+  for (let i = lastSummaryIdx + 1; i < input.messages.length; i++) {
+    const msg = input.messages[i]
+    if (msg.info.role !== "assistant" || msg.info.summary === true || !msg.info.finish) continue
+    normalTurns++
+    if (firstPostCompactionTokens === undefined) {
+      firstPostCompactionTokens = tokenCount(msg.info.tokens)
+    }
+  }
+
+  if (normalTurns < MIN_TURNS_BETWEEN_COMPACTIONS) return false
+
+  // If the baseline immediately after compaction already exceeded the threshold
+  // (e.g. static system prompt + tool schemas alone >= GHOST_COMPACT_AT),
+  // avoid re-triggering compaction until tokens have grown meaningfully beyond it.
+  const current = tokenCount(input.tokens)
+  if (firstPostCompactionTokens !== undefined && firstPostCompactionTokens >= input.threshold) {
+    return current >= firstPostCompactionTokens + Math.max(2_000, Math.floor(input.threshold * 0.25))
+  }
+
+  return true
 }
 
 export function isOverflow(input: {
@@ -45,7 +81,5 @@ export function isOverflow(input: {
   if (input.cfg.compaction?.auto === false) return false
   if (input.model.limit.context === 0) return false
 
-  const count =
-    input.tokens.total || input.tokens.input + input.tokens.output + input.tokens.cache.read + input.tokens.cache.write
-  return count >= usable(input)
+  return tokenCount(input.tokens) >= usable(input)
 }
