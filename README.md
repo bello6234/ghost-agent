@@ -135,3 +135,26 @@ bun run script/build.ts --target=linux-arm64-musl --skip-embed-web-ui
 cp dist/opencode-linux-arm64-musl/bin/ghost "$HOME/.ghost/ghost"
 chmod +x "$HOME/.ghost/ghost"
 ~~~
+
+---
+
+## Verified Benchmarks (Live Termux Runs)
+
+Measured directly from Ghost's local SQLite WAL database on Android/Termux ARM64 (`deepseek/deepseek-flash`, off-peak pricing, `GHOST_COMPACT_AT=24000`, `GHOST_MAX_CONTEXT=32000`, `GHOST_MAX_TOOL_CHARS=8000`):
+
+### Compaction Anti-Ratcheting Fix: Before vs. After
+
+| Metric | Pre-Fix Run (37 Turns) | Post-Fix Run (106 Turns, `v0.1.1`) |
+| :--- | :--- | :--- |
+| **Total Turns / Compactions** | `37` turns / `4` compactions | `106` turns / `16` compactions |
+| **Compaction Trigger Points** | Ratcheted `24.8K -> 30.4K -> 40.3K -> 47.3K` | Held steady at **`24.0K–27.2K`** across all 16 cycles (never breached `32K`) |
+| **Compaction Input Size** | Climbed `3.8K -> 9.5K -> 11.2K -> 13.6K` | Stabilized (`3.0K–9.6K`, back down to `3.8K` on C16) |
+| **KV Prefix Cache Hit Rate** | `81.8%` overall (`82.9%` T2+) | **`84.7%`** overall (**`84.6%`** T2+, peaking at **`99%`**) |
+| **Input Tokens (Hit / Miss)** | `759.9K` hit / `168.5K` miss | **`1.67M`** hit / `301.1K` miss |
+| **Output / Reasoning Tokens** | `9.4K` out / `7.4K` reas (`44.2%`) | `36.2K` out / `23.3K` reas (`39.1%`) |
+| **Estimated Cost vs. Savings** | `$0.0376` spent · `$0.1117` saved (~75% off) | **`$0.0859`** spent · **`$0.2453`** saved (~74% off uncached `~$0.331`) |
+
+### Cross-Session & Post-Compaction Cache Retention
+* **Post-compaction prefix survival:** Every turn immediately following compaction consistently re-hit **`12.2K–12.3K`** cached tokens, confirming the static system prompt and sorted MCP tool schemas stay byte-identical across compactions.
+* **Fresh session Turn-1 hit:** Starting a brand-new session in the same repo immediately hit **`98%`** cache (`12.0K` hit / `253` miss, `$0.0001`).
+* **Subagent / swarm Turn-1 hit:** Spawned swarm workers inherited the main prefix immediately at **`97%`** cache hit (`10.2K` hit / `283` miss, `$0.0001`).
