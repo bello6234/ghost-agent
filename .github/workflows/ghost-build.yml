@@ -29,12 +29,10 @@ jobs:
         with:
           install-flags: "--frozen-lockfile"
 
-      - name: Lint (non-blocking)
-        continue-on-error: true
+      - name: Lint
         run: bun run lint
 
-      - name: Typecheck packages/opencode (non-blocking)
-        continue-on-error: true
+      - name: Typecheck packages/opencode
         working-directory: packages/opencode
         run: bun run typecheck 2>&1 | tee "$GITHUB_WORKSPACE/typecheck.log"
 
