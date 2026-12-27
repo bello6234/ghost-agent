@@ -513,9 +513,11 @@ const layer = Layer.effect(
 
       let attempt = yield* runWithModel(model, usingOverride)
       if (usingOverride) {
-        const persisted = (yield* session.messages({ sessionID: input.sessionID })).findLast(
-          (m) => m.info.id === attempt.msg.id,
-        )
+        const persisted = (
+          yield* session
+            .messages({ sessionID: input.sessionID })
+            .pipe(Effect.catchIf(NotFoundError.isInstance, () => Effect.succeed([] as SessionV1.WithParts[])))
+        ).findLast((m) => m.info.id === attempt.msg.id)
         const blank = !persisted || !summaryText(persisted)
         const failed = attempt.result !== "continue" || Boolean(attempt.processor.message.error) || blank
         if (failed) {

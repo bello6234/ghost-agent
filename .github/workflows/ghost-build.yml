@@ -26,23 +26,8 @@ jobs:
 
       - name: Setup Bun and install dependencies
         uses: ./.github/actions/setup-bun
-
-      - name: Report lockfile drift (for Bun 1.3.14 lockfile refresh)
-        run: |
-          if ! git diff --quiet bun.lock; then
-            echo "::warning::bun.lock drifted during bun install (Bun 1.3.14); inspect uploaded bun-lock-diff artifact and re-enable --frozen-lockfile after committing it."
-            git diff bun.lock > "$GITHUB_WORKSPACE/bun-lock.diff"
-          fi
-
-      - name: Upload regenerated bun.lock diff (if drifted)
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: bun-lock-refresh
-          path: |
-            bun-lock.diff
-            bun.lock
-          if-no-files-found: ignore
+          install-flags: "--frozen-lockfile"
 
       - name: Lint (non-blocking)
         continue-on-error: true
@@ -79,6 +64,8 @@ jobs:
 
       - name: Setup Bun and install dependencies
         uses: ./.github/actions/setup-bun
+        with:
+          install-flags: "--frozen-lockfile"
 
       - name: Build ghost (linux arm64 musl)
         working-directory: packages/opencode
