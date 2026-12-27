@@ -1,17 +1,23 @@
 # Ghost 👻
 
-**An open-source AI coding agent for Android/Termux ARM64, engineered for long-running sessions, stable KV-prefix caching, and low-cost context compaction.**
+**An open-source AI coding agent for Android and Termux (ARM64) — built for long-running terminal sessions, KV-prefix cache efficiency, and verifiable standalone releases.**
 
 [![Release](https://img.shields.io/github/v/release/bello6234/ghost-agent?label=release)](https://github.com/bello6234/ghost-agent/releases/latest)
+[![CI](https://github.com/bello6234/ghost-agent/actions/workflows/ghost-build.yml/badge.svg?branch=ghost-rebrand)](https://github.com/bello6234/ghost-agent/actions/workflows/ghost-build.yml)
 [![Platform](https://img.shields.io/badge/platform-Android%20%7C%20Termux%20ARM64-3DDC84)](https://github.com/bello6234/ghost-agent/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Built with Bun](https://img.shields.io/badge/runtime-Bun%201.3.14-black)](https://bun.sh)
 [![Issues](https://img.shields.io/github/issues/bello6234/ghost-agent)](https://github.com/bello6234/ghost-agent/issues)
 
-Ghost is a fork of [OpenCode](https://github.com/anomalyco/opencode) (originally `sst/opencode`), released under the MIT License. It retains upstream attribution and core architecture while adding Android/Termux ARM64 packaging and source-level token, KV-cache, and compaction optimizations.
+Ghost is an MIT-licensed fork of [OpenCode](https://github.com/anomalyco/opencode) (originally `sst/opencode`) built as a lightweight **Termux coding agent** and **ARM64 AI CLI**. It inherits OpenCode's TUI, MCP, and LSP architecture while adding standalone `linux-arm64-musl` packaging, source-level context and compaction controls, and verifiable CI release tooling—no laptop or PRoot container required.
+
+- **Who it's for:** Developers who want to read, edit, and debug code directly on an Android phone inside Termux (`aarch64`).
+- **Why choose Ghost on Termux:** Standalone ARM64 musl releases paired with KV-prefix cache hygiene, clamped `48K / 64K` compaction defaults, anti-loop guards, post-hook tool capping, and optional NVIDIA compaction offloading with main-model fallback.
+- **Supported devices & architectures:** **Android / Termux (`aarch64` / ARM64)** is the primary tested and supported platform. Other OS/arch targets exist from upstream but are untested in this fork.
+- **Install in minutes:** See [Installation (Android / Termux ARM64)](#installation-android--termux-arm64) (latest published release: `v0.1.2-termux`; note that GitHub Artifact Attestations apply only to newer CI-built artifacts, not retroactively to `v0.1.0–v0.1.2`).
 
 > [!NOTE]
-> **Status:** Prebuilt standalone `linux-arm64-musl` binaries are published on [GitHub Releases](https://github.com/bello6234/ghost-agent/releases/latest) (latest: `v0.1.2-termux`). Other platforms can be built from source, but only Android/Termux ARM64 is actively tested and supported by this fork.
+> Ghost inherits OpenCode's TUI, MCP, and LSP subsystems, **but** individual external MCP servers and language servers on Android/Termux require separate device testing and dependencies. Ghost does **not** sandbox tool execution—see [Security](#security).
 
 ---
 
