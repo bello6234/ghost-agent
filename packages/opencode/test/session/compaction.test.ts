@@ -398,7 +398,8 @@ describe("session.compaction.isOverflow", () => {
       Effect.gen(function* () {
         const compact = yield* SessionCompaction.Service
         const model = createModel({ context: 200_000, output: 32_000 })
-        const tokens = { input: 100_000, output: 10_000, reasoning: 0, cache: { read: 0, write: 0 } }
+        // Ghost caps usable() at DEFAULT_COMPACT_AT (48_000) / DEFAULT_MAX_CONTEXT (64_000).
+        const tokens = { input: 40_000, output: 7_999, reasoning: 0, cache: { read: 0, write: 0 } }
         expect(yield* compact.isOverflow({ tokens, model })).toBe(false)
       }),
     ),
@@ -434,7 +435,8 @@ describe("session.compaction.isOverflow", () => {
       Effect.gen(function* () {
         const compact = yield* SessionCompaction.Service
         const model = createModel({ context: 400_000, input: 272_000, output: 128_000 })
-        const tokens = { input: 200_000, output: 20_000, reasoning: 0, cache: { read: 10_000, write: 0 } }
+        // Ghost caps usable() at DEFAULT_COMPACT_AT (48_000) even when model.limit.input is larger.
+        const tokens = { input: 40_000, output: 5_000, reasoning: 0, cache: { read: 2_000, write: 0 } }
         expect(yield* compact.isOverflow({ tokens, model })).toBe(false)
       }),
     ),
@@ -446,8 +448,81 @@ describe("session.compaction.isOverflow", () => {
       Effect.gen(function* () {
         const compact = yield* SessionCompaction.Service
         const model = createModel({ context: 200_000, input: 120_000, output: 10_000 })
-        const tokens = { input: 50_000, output: 9_999, reasoning: 0, cache: { read: 0, write: 0 } }
+        // Keep total below Ghost's DEFAULT_COMPACT_AT (48_000) ceiling.
+        const tokens = { input: 35_000, output: 9_999, reasoning: 0, cache: { read: 0, write: 0 } }
         expect(yield* compact.isOverflow({ tokens, model })).toBe(false)
+      }),
+    ),
+  )
+
+  it.live(
+    "enforces Ghost 48K compact threshold at exact boundaries across ordinary and large models",
+    provideTmpdirInstance(() =>
+      Effect.gen(function* () {
+        const compact = yield* SessionCompaction.Service
+        const models = [
+          createModel({ context: 64_000, output: 8_000 }),
+          createModel({ context: 100_000, output: 32_000 }),
+          createModel({ context: 200_000, output: 32_000 }),
+          createModel({ context: 400_000, input: 272_000, output: 128_000 }),
+        ]
+        const cases = [
+          { input: 44_999, expected: false },
+          { input: 47_999, expected: false },
+          { input: 48_000, expected: true },
+          { input: 48_001, expected: true },
+        ]
+        for (const model of models) {
+          for (const item of cases) {
+            const tokens = { input: item.input, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }
+            expect(yield* compact.isOverflow({ tokens, model })).toBe(item.expected)
+          }
+        }
+      }),
+    ),
+  )
+
+  it.live(
+    "clamps usable threshold to smaller model context and respects 64K max context cap",
+    provideTmpdirInstance(() =>
+      Effect.gen(function* () {
+        const compact = yield* SessionCompaction.Service
+        // Model smaller than 48K/64K clamps to model.context - 1024 (32_000 - 1_024 = 30_976).
+        const small = createModel({ context: 32_000, output: 4_000 })
+        expect(
+          yield* compact.isOverflow({
+            tokens: { input: 30_975, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            model: small,
+          }),
+        ).toBe(false)
+        expect(
+          yield* compact.isOverflow({
+            tokens: { input: 30_976, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            model: small,
+          }),
+        ).toBe(true)
+
+        // With GHOST_COMPACT_AT raised past 64K, DEFAULT_MAX_CONTEXT (64_000) still caps usable at 64_000 - 1_024 = 62_976.
+        const prev = process.env.GHOST_COMPACT_AT
+        process.env.GHOST_COMPACT_AT = "96000"
+        try {
+          const large = createModel({ context: 200_000, output: 32_000 })
+          expect(
+            yield* compact.isOverflow({
+              tokens: { input: 62_975, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+              model: large,
+            }),
+          ).toBe(false)
+          expect(
+            yield* compact.isOverflow({
+              tokens: { input: 62_976, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+              model: large,
+            }),
+          ).toBe(true)
+        } finally {
+          if (prev === undefined) delete process.env.GHOST_COMPACT_AT
+          else process.env.GHOST_COMPACT_AT = prev
+        }
       }),
     ),
   )
@@ -1459,8 +1534,12 @@ describe("session.compaction.process", () => {
         expect(captured.match(/summary one/g)?.length).toBe(1)
         expect(captured.indexOf("latest turn")).toBeLessThan(captured.indexOf("<prior-summary>"))
         expect(captured).toContain("summary of the conversation before the <conversation> above")
-        expect(captured).toContain("## Important Details")
-        expect(captured).toContain("## Work State")
+        expect(captured).toContain("## 1. Active Goal")
+        expect(captured).toContain("## 2. Files Read/Modified")
+        expect(captured).toContain("Already written to disk")
+        expect(captured).toContain("Still pending")
+        expect(captured).toContain("## 3. Decisions Made & Bugs Fixed")
+        expect(captured).toContain("## 4. Exact Next Step")
       }).pipe(withCompaction({ llm: stub.llmLayer }))
     },
     { git: true },

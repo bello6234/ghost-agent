@@ -12,7 +12,7 @@ import { Plugin } from "@/plugin"
 import { Config } from "@/config/config"
 import { NotFoundError } from "@/storage/storage"
 
-import { Effect, Layer, Context } from "effect"
+import { Cause, Effect, Layer, Context } from "effect"
 import { InstanceState } from "@/effect/instance-state"
 import { canAutoCompact, isOverflow as overflow, tokenCount, usable } from "./overflow"
 import { serviceUse } from "@ghost-ai/core/effect/service-use"
@@ -395,11 +395,12 @@ const layer = Layer.effect(
       const overrideSpec = envOverride === "main" ? undefined : (explicitSpec ?? DEFAULT_FREE_COMPACT_MODEL)
       const overrideModel = overrideSpec
         ? yield* provider.getModel(overrideSpec.providerID, overrideSpec.modelID).pipe(
-            Effect.catch((err) => {
+            Effect.catchCause((cause) => {
+              if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt
               if (explicitSpec) {
                 const label = `${overrideSpec.providerID}/${overrideSpec.modelID}`
                 process.stderr.write(
-                  `[compaction] override model ${label} unavailable (${String(err)}), using ${mainModel.providerID}/${mainModel.id}\n`,
+                  `[compaction] override model ${label} unavailable (${Cause.pretty(cause)}), using ${mainModel.providerID}/${mainModel.id}\n`,
                 )
               }
               return Effect.succeed(undefined)
@@ -498,12 +499,13 @@ const layer = Layer.effect(
           })
           const result = catchErrors
             ? yield* processEffect.pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logWarning("compaction override model threw", {
+                Effect.catchCause((cause) => {
+                  if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt
+                  return Effect.logWarning("compaction override model threw", {
                     model: `${target.providerID}/${target.id}`,
                     cause: String(cause),
-                  }).pipe(Effect.as("stop" as const)),
-                ),
+                  }).pipe(Effect.as("stop" as const))
+                }),
               )
             : yield* processEffect
           return { msg, processor, result }

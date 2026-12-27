@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: 💬 Discord Community
-    url: https://discord.gg/opencode
-    about: For support, troubleshooting, how-to questions, and real-time discussion.
+  - name: Releases & Termux Downloads
+    url: https://github.com/bello6234/ghost-agent/releases/latest
+    about: Download prebuilt Android/Termux ARM64 releases and SHA-256 checksums.
+  - name: Documentation & Benchmarks
+    url: https://github.com/bello6234/ghost-agent#readme
+    about: Installation, configuration, troubleshooting, and benchmark notes.
+  - name: Security Policy
+    url: https://github.com/bello6234/ghost-agent/security/policy
+    about: Please report security vulnerabilities privately rather than in a public issue.

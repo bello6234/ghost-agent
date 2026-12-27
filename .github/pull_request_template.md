@@ -1,29 +1,38 @@
-### Issue for this PR
+## Summary
 
-Closes #
+Briefly describe what this PR changes.
 
-### Type of change
+## Motivation
 
-- [ ] Bug fix
-- [ ] New feature
-- [ ] Refactor / code improvement
-- [ ] Documentation
+Why is this change needed? What problem does it solve?
 
-### What does this PR do?
+## Implementation
 
-Please provide a description of the issue, the changes you made to fix it, and why they work. It is expected that you understand why your changes work and if you do not understand why at least say as much so a maintainer knows how much to value the PR.
+Summarize the approach and key files changed.
 
-**If you paste a large clearly AI generated description here your PR may be IGNORED or CLOSED!**
+## Testing performed
 
-### How did you verify your code works?
+List the exact commands you ran and their results (mark checks not run and explain why).
 
-### Screenshots / recordings
+- [ ] `bun run lint`
+- [ ] `bun typecheck` (from the affected package directory)
+- [ ] Targeted `bun test` (from the affected package directory)
+- [ ] Termux ARM64 build (if packaging, loader, or runtime changed)
 
-_If this is a UI change, please include a screenshot or recording._
+## Screenshots / recordings
 
-### Checklist
+_Attach before/after screenshots if this PR changes TUI or UI output; otherwise write `N/A`._
 
-- [ ] I have tested my changes locally
-- [ ] I have not included unrelated changes in this PR
+## Breaking changes
 
-_If you do not follow this template your PR will be automatically rejected._
+_Describe any breaking change, migration step, or changed default (e.g., env vars/config); otherwise write `None`._
+
+## Related issue
+
+_e.g. `Fixes #123` or `N/A` for small doc fixes._
+
+---
+
+- [ ] I tested my changes locally (or noted what could not be run in my environment).
+- [ ] I did not include unrelated changes, secrets, API keys, or private logs.
+- [ ] Upstream MIT license and attribution notices remain intact.

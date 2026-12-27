@@ -1,0 +1,47 @@
+name: Installation problem
+description: Report trouble downloading, verifying, extracting, or running Ghost on Termux/ARM64
+title: "[Install]: "
+labels: ["installation", "termux", "arm64"]
+body:
+  - type: dropdown
+    id: method
+    attributes:
+      label: Installation method
+      options:
+        - Prebuilt release tarball (ghost-termux-arm64.tar.gz)
+        - Built from source on Termux
+        - Built from source on another OS
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Release tag or commit SHA
+      placeholder: e.g., v0.1.2-termux or 6d1981a4ad
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Device, Android version, and architecture
+      placeholder: e.g., Pixel 7, Android 14, aarch64 (`uname -m`)
+    validations:
+      required: true
+
+  - type: textarea
+    id: failure
+    attributes:
+      label: Exact command and error output
+      description: Include `sha256sum`, `ld-musl-aarch64.so.1`, `LD_PRELOAD`, or `SSL_CERT_FILE` errors if relevant. Redact private paths if needed.
+    validations:
+      required: true
+
+  - type: textarea
+    id: wrapper
+    attributes:
+      label: Launcher wrapper contents (if applicable)
+      description: Paste `cat "$PREFIX/bin/ghost"` (ensure no API keys are included).
+    validations:
+      required: false

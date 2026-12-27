@@ -1,272 +1,208 @@
-# Contributing to OpenCode
+# Contributing to Ghost 👻
 
-We want to make it easy for you to contribute to OpenCode. Here are the most common type of changes that get merged:
+Thanks for helping improve Ghost! Whether you are fixing a Termux quirk, tightening documentation, adding a test, or improving context management, contributions are welcome.
 
-- Bug fixes
-- Additional LSPs / Formatters
-- Improvements to LLM performance
-- Support for new providers
-- Fixes for environment-specific quirks
-- Missing standard behavior
-- Documentation improvements
+Ghost is a fork of [OpenCode](https://github.com/anomalyco/opencode) on the `ghost-rebrand` branch. You do **not** need to know the entire monorepo to contribute.
 
-However, any UI or core product feature must go through a design review with the core team before implementation.
+---
 
-If you are unsure if a PR would be accepted, feel free to ask a maintainer or look for issues with any of the following labels:
+## What contributions are welcome
 
-- [`help wanted`](https://github.com/anomalyco/opencode/issues?q=is%3Aissue%20state%3Aopen%20label%3Ahelp-wanted)
-- [`good first issue`](https://github.com/anomalyco/opencode/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22)
-- [`bug`](https://github.com/anomalyco/opencode/issues?q=is%3Aissue%20state%3Aopen%20label%3Abug)
-- [`perf`](https://github.com/anomalyco/opencode/issues?q=is%3Aopen%20is%3Aissue%20label%3A%22perf%22)
+- **Android / Termux ARM64 fixes:** installation wrappers, loader/TLS behavior, terminal rendering, filesystem quirks
+- **Documentation:** clearer guides, troubleshooting tips, verified benchmark write-ups
+- **Tests:** unit tests for compaction, overflow guards, truncation, instruction budgeting, env mapping
+- **Performance & context efficiency:** KV-cache preservation, token budgeting, compaction quality
+- **Bug fixes & provider compatibility:** crashes, tool edge cases, provider quirks
+- **Small refactors:** targeted cleanup that preserves upstream compatibility
 
-> [!NOTE]
-> PRs that ignore these guardrails will likely be closed.
+> [!TIP]
+> For large behavioral changes or changes to the core runtime, open an issue first so maintainers can align on scope before you invest significant time.
 
-Want to take on an issue? Leave a comment and a maintainer may assign it to you unless it is something we are already working on.
+---
 
-## Adding New Providers
+## Good places to start (beginner-friendly)
 
-New providers shouldn't require many if ANY code changes, but if you want to add support for a new provider first make a PR to:
-https://github.com/anomalyco/models.dev
+If this is your first contribution, check issues labeled:
 
-## Developing OpenCode
+- [`good first issue`](https://github.com/bello6234/ghost-agent/issues?q=is%3Aissue+state%3Aopen+label%3A%22good+first+issue%22)
+- [`help wanted`](https://github.com/bello6234/ghost-agent/issues?q=is%3Aissue+state%3Aopen+label%3A%22help+wanted%22)
+- [`documentation`](https://github.com/bello6234/ghost-agent/issues?q=is%3Aissue+state%3Aopen+label%3Adocumentation)
+- [`termux`](https://github.com/bello6234/ghost-agent/issues?q=is%3Aissue+state%3Aopen+label%3Atermux)
 
-- Requirements: Bun 1.3+
-- Install dependencies and start the dev server from the repo root:
+Useful, self-contained files in this fork:
 
-  ```bash
-  bun install
-  bun dev
-  ```
+| Area | File(s) |
+| :--- | :--- |
+| Legacy env var mapping | `packages/opencode/src/ghost-env.ts` |
+| Context ceiling & compaction guards | `packages/opencode/src/session/overflow.ts`, `packages/core/src/session/compaction.ts` |
+| Compaction offloading & fallback | `packages/opencode/src/session/compaction.ts` |
+| NVIDIA key lookup | `packages/opencode/src/provider/provider.ts` |
+| Tool output sanitization & cap | `packages/opencode/src/tool/truncate.ts`, `packages/opencode/src/session/tools.ts` |
+| Instruction file budgeting | `packages/opencode/src/session/instruction.ts` |
+| Turn-scoped reasoning retention | `packages/opencode/src/provider/transform.ts` |
+| Static prompt & compact skills | `packages/opencode/src/session/system.ts` |
+| Immutable reminders | `packages/opencode/src/session/reminders.ts` |
+| Shell preview cap | `packages/opencode/src/tool/shell.ts` |
 
-### Running against a different directory
+---
 
-By default, `bun dev` runs OpenCode in the `packages/opencode` directory. To run it against a different directory or repository:
+## Reporting bugs & proposing features
+
+Please use the issue forms in `.github/ISSUE_TEMPLATE/`:
+
+- **Bug report** — runtime crashes, wrong behavior, regressions
+- **Installation problem** — Termux download, checksum, loader, `LD_PRELOAD`, or `SSL_CERT_FILE` issues
+- **Performance report** — token waste, KV-cache drops, compaction loops, high latency
+- **Feature request** — new capabilities or enhancements
+
+Include exact version (`ghost --version`), commit/release tag, model/provider (redact all API keys!), and minimal reproduction steps. Do not paste secrets, private logs, or giant walls of text.
+
+---
+
+## Development setup
+
+### Requirements
+
+- **Bun** `1.3.14` (see `packageManager` in root `package.json`)
+- **Git**
+- **Python 3** (needed by some native dependency install scripts)
+
+### Clone and install
 
 ```bash
-bun dev <directory>
+git clone -b ghost-rebrand https://github.com/bello6234/ghost-agent.git
+cd ghost-agent
+bun install
 ```
 
-To run OpenCode in the root of the opencode repo itself:
+### Run from source
 
 ```bash
-bun dev .
+bun run dev              # Run CLI in packages/opencode
+bun run dev <directory>  # Run against a different project directory
+bun run dev serve        # Start headless HTTP server (port 4096)
+bun run dev web          # Start server + web UI
 ```
 
-### Building a "localcode"
+---
 
-To compile a standalone executable:
+## Verification commands
+
+### Linting
 
 ```bash
-./packages/opencode/script/build.ts --single
+bun run lint
 ```
 
-Then run it with:
+### Typechecking
+
+Always run `bun typecheck` from inside the affected package directory (never invoke `tsc` directly):
 
 ```bash
-./packages/opencode/dist/opencode-<platform>/bin/opencode
+cd packages/opencode && bun typecheck
 ```
 
-Replace `<platform>` with your platform (e.g., `darwin-arm64`, `linux-x64`).
-
-- Core pieces:
-  - `packages/opencode`: OpenCode core business logic & server.
-  - `packages/opencode/src/cli/cmd/tui/`: The TUI code, written in SolidJS with [opentui](https://github.com/sst/opentui)
-  - `packages/app`: The shared web UI components, written in SolidJS
-  - `packages/desktop`: The native desktop app, built with Electron (wraps `packages/app`)
-  - `packages/plugin`: Source for `@ghost-ai/plugin`
-
-### Understanding bun dev vs opencode
-
-During development, `bun dev` is the local equivalent of the built `opencode` command. Both run the same CLI interface:
+Or across packages via Turborepo:
 
 ```bash
-# Development (from project root)
-bun dev --help           # Show all available commands
-bun dev serve            # Start headless API server
-bun dev web              # Start server + open web interface
-bun dev <directory>      # Start TUI in specific directory
-
-# Production
-opencode --help          # Show all available commands
-opencode serve           # Start headless API server
-opencode web             # Start server + open web interface
-opencode <directory>     # Start TUI in specific directory
+bun run typecheck
 ```
 
-### Running the API Server
+### Testing
 
-To start the OpenCode headless API server:
+Tests **cannot** run from the repo root (root `bun test` exits intentionally). Run them inside the package directory:
 
 ```bash
-bun dev serve
+cd packages/opencode
+bun test test/session/compaction.test.ts
+bun test test/tool/truncation.test.ts
 ```
 
-This starts the headless server on port 4096 by default. You can specify a different port:
+To run the full `packages/opencode` suite:
 
 ```bash
-bun dev serve --port 8080
-```
-
-### Running the Web App
-
-To test UI changes during development:
-
-1. **First, start the OpenCode server** (see [Running the API Server](#running-the-api-server) section above)
-2. **Then run the web app:**
-
-```bash
-bun run --cwd packages/app dev
-```
-
-This starts a local dev server at http://localhost:5173 (or similar port shown in output). Most UI changes can be tested here, but the server must be running for full functionality.
-
-### Running the Desktop App
-
-The desktop app is an Electron application that wraps the web UI.
-
-To run the desktop app in development:
-
-```bash
-bun run --cwd packages/desktop dev
-```
-
-To create a production build and package the app:
-
-```bash
-bun run --cwd packages/desktop build
-bun run --cwd packages/desktop package
+cd packages/opencode && bun test
 ```
 
 > [!NOTE]
-> If you make changes to the API or SDK (e.g. `packages/opencode/src/server/server.ts`), run `./script/generate.ts` to regenerate the SDK and related files.
+> Running the entire test suite or `bun typecheck` on an Android phone may be slow or memory-constrained. Run targeted test files locally and let CI verify broader checks.
 
-Please try to follow the [style guide](./AGENTS.md)
+### Building Termux ARM64 binaries
 
-### Setting up a Debugger
+```bash
+cd packages/opencode
+bun run script/build.ts --target=linux-arm64-musl --skip-embed-web-ui
+```
 
-Bun debugging is currently rough around the edges. We hope this guide helps you get set up and avoid some pain points.
+The built binary is written to:
 
-The most reliable way to debug OpenCode is to run it manually in a terminal via `bun run --inspect=<url> dev ...` and attach
-your debugger via that URL. Other methods can result in breakpoints being mapped incorrectly, at least in VSCode (YMMV).
+```text
+packages/opencode/dist/opencode-linux-arm64-musl/bin/ghost
+```
 
-Caveats:
+For full archive layout and checksum steps, see [docs/RELEASE.md](docs/RELEASE.md).
 
-- If you want to run the OpenCode TUI and have breakpoints triggered in the server code, you might need to run `bun dev spawn` instead of
-  the usual `bun dev`. This is because `bun dev` runs the server in a worker thread and breakpoints might not work there.
-- If `spawn` does not work for you, you can debug the server separately:
-  - Debug server: `bun run --inspect=ws://localhost:6499/ --cwd packages/opencode ./src/index.ts serve --port 4096`,
-    then attach TUI with `opencode attach http://localhost:4096`
-  - Debug TUI: `bun run --inspect=ws://localhost:6499/ --cwd packages/opencode ./src/index.ts`
+---
 
-Other tips and tricks:
+## Architecture & compatibility guardrails
 
-- You might want to use `--inspect-wait` or `--inspect-brk` instead of `--inspect`, depending on your workflow
-- Specifying `--inspect=ws://localhost:6499/` on every invocation can be tiresome, you may want to `export BUN_OPTIONS=--inspect=ws://localhost:6499/` instead
+Follow the repository rules in [AGENTS.md](AGENTS.md). Key points:
 
-#### VSCode Setup
+- **Base branch:** `ghost-rebrand` (do not target `dev` unless explicitly requested; `dev` tracks upstream OpenCode).
+- **Do not blindly rename internal packages or paths:** `packages/opencode` and workspace packages are kept compatible with upstream architecture so fixes can be ported cleanly.
+- **Dependency direction:** `schema` -> `core` / `protocol` -> `server`; `client` may depend on `schema` and `protocol` only (never `core` or `server`).
+- **SDK regeneration:** If you change public Protocol or Server `HttpApi`, run `bun run generate` from `packages/client` (do not edit `src/generated` or `src/generated-effect` by hand). For the legacy JS SDK, run `./packages/sdk/js/script/build.ts`.
+- **Keep runtime changes minimal:** Prefer targeted patches over broad rewrites.
 
-If you use VSCode, you can use our example configurations [.vscode/settings.example.json](.vscode/settings.example.json) and [.vscode/launch.example.json](.vscode/launch.example.json).
+### Coding conventions
 
-Some debug methods that can be problematic:
+Summarized from [AGENTS.md](AGENTS.md):
 
-- Debug configurations with `"request": "launch"` can have breakpoints incorrectly mapped and thus unusable
-- The same problem arises when running OpenCode in the VSCode `JavaScript Debug Terminal`
+- Prefer `const` over `let`; use early returns and ternaries instead of `else` or reassignment.
+- Avoid `any` and avoid unnecessary destructuring (use dot notation to preserve context).
+- Avoid `try`/`catch` where possible; prefer Bun APIs (e.g., `Bun.file()`).
+- Never alias imports (`import { a as b }`) or use star imports (`import * as X`).
+- Prefer functional array methods (`map`, `filter`, `flatMap`) over loops when readable.
+- Keep logic in one function unless extraction is reused or clearly improves readability.
+- Avoid mocks in tests; test the real implementation.
+- Preserve MIT license and upstream attribution headers.
 
-With that said, you may want to try these methods, as they might work for you.
+---
 
-## Pull Request Expectations
+## Branch names & commit messages
 
-### Issue First Policy
+### Branch naming
 
-**All PRs must reference an existing issue.** Before opening a PR, open an issue describing the bug or feature. This helps maintainers triage and prevents duplicate work. PRs without a linked issue may be closed without review.
+Use a short branch name of at most **three words**, separated by hyphens. No slashes or type prefixes like `feat/` or `fix/`:
 
-- Use `Fixes #123` or `Closes #123` in your PR description to link the issue
-- For small fixes, a brief issue is fine - just enough context for maintainers to understand the problem
+- Good: `termux-tls-fix`, `update-readme`, `compaction-guard`
+- Avoid: `fix/termux-tls`, `feat/new-command`
 
-### General Requirements
+### Commit messages & PR titles
 
-- Keep pull requests small and focused
-- Explain the issue and why your change fixes it
-- Before adding new functionality, ensure it doesn't already exist elsewhere in the codebase
+Use conventional commit format: `type(scope): summary`
 
-### UI Changes
-
-If your PR includes UI changes, please include screenshots or videos showing the before and after. This helps maintainers review faster and gives you quicker feedback.
-
-### Logic Changes
-
-For non-UI changes (bug fixes, new features, refactors), explain **how you verified it works**:
-
-- What did you test?
-- How can a reviewer reproduce/confirm the fix?
-
-### No AI-Generated Walls of Text
-
-Long, AI-generated PR descriptions and issues are not acceptable and may be ignored. Respect the maintainers' time:
-
-- Write short, focused descriptions
-- Explain what changed and why in your own words
-- If you can't explain it briefly, your PR might be too large
-
-### PR Titles
-
-PR titles should follow conventional commit standards:
-
-- `feat:` new feature or functionality
-- `fix:` bug fix
-- `docs:` documentation or README changes
-- `chore:` maintenance tasks, dependency updates, etc.
-- `refactor:` code refactoring without changing behavior
-- `test:` adding or updating tests
-
-You can optionally include a scope to indicate which package is affected:
-
-- `feat(app):` feature in the app package
-- `fix(desktop):` bug fix in the desktop package
-- `chore(opencode):` maintenance in the opencode package
+Valid types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`.
 
 Examples:
+- `fix(opencode): handle empty NVIDIA compaction summary`
+- `docs(readme): clarify 48k/64k compaction defaults`
+- `test(session): cover reordered tail messages in canAutoCompact`
 
-- `docs: update contributing guidelines`
-- `fix: resolve crash on startup`
-- `feat: add dark mode support`
-- `feat(app): add dark mode support`
-- `fix(desktop): resolve crash on startup`
-- `chore: bump dependency versions`
+---
 
-### Style Preferences
+## Pull request expectations
 
-These are not strictly enforced, they are just general guidelines:
+- Keep PRs small, focused, and easy to review.
+- Fill out the PR template (`.github/pull_request_template.md`).
+- Explain **what** changed, **why**, and **how you verified it** (exact commands and outputs; note any checks you could not run).
+- Link the related issue when one exists (e.g., `Fixes #12`).
+- Include screenshots when modifying TUI/UI behavior.
+- Never commit API keys, credentials, private session databases, or personal logs.
+- Write concise descriptions in your own words.
 
-- **Functions:** Keep logic within a single function unless breaking it out adds clear reuse or composition benefits.
-- **Destructuring:** Do not do unnecessary destructuring of variables.
-- **Control flow:** Avoid `else` statements.
-- **Error handling:** Prefer `.catch(...)` instead of `try`/`catch` when possible.
-- **Types:** Reach for precise types and avoid `any`.
-- **Variables:** Stick to immutable patterns and avoid `let`.
-- **Naming:** Choose concise single-word identifiers when they remain descriptive.
-- **Runtime APIs:** Use Bun helpers such as `Bun.file()` when they fit the use case.
+---
 
-## Feature Requests
+## Upstream providers
 
-For net-new functionality, start with a design conversation. Open an issue describing the problem, your proposed approach (optional), and why it belongs in OpenCode. The core team will help decide whether it should move forward; please wait for that approval instead of opening a feature PR directly.
-
-## Issue Requirements
-
-All issues **must** use one of our issue templates:
-
-- **Bug report** — for reporting bugs (requires a description)
-- **Feature request** — for suggesting enhancements (requires verification checkbox and description)
-- **Question** — for asking questions (requires the question)
-
-Blank issues are not allowed. When a new issue is opened, an automated check verifies that it follows a template and meets our contributing guidelines. If an issue doesn't meet the requirements, you'll receive a comment explaining what needs to be fixed and have **72 hours** to edit the issue. After that, it will be automatically closed.
-
-Issues may be flagged for:
-
-- Not using a template
-- Required fields left empty or filled with placeholder text
-- AI-generated walls of text
-- Missing meaningful content
-
-If you believe your issue was incorrectly flagged, let a maintainer know.
+If you want to add a brand-new model provider catalog entry upstream, see [anomalyco/models.dev](https://github.com/anomalyco/models.dev). Provider integration quirks specific to Ghost can be submitted directly here.

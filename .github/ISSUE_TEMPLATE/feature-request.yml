@@ -1,19 +1,43 @@
-name: 🚀 Feature Request
-description: Suggest an idea, feature, or enhancement
-title: "[FEATURE]:"
-
+name: Feature request
+description: Suggest an enhancement, workflow improvement, or new capability for Ghost
+title: "[Feature]: "
+labels: ["enhancement"]
 body:
   - type: checkboxes
-    id: verified
+    id: checked
     attributes:
-      label: Feature hasn't been suggested before.
+      label: Before submitting
       options:
-        - label: I have verified this feature I'm about to request hasn't been suggested before.
+        - label: I searched existing issues to confirm this idea has not already been proposed.
           required: true
 
   - type: textarea
+    id: problem
     attributes:
-      label: Describe the enhancement you want to request
-      description: What do you want to change or add? What are the benefits of implementing this? Try to be detailed so we can understand your request better :)
+      label: Problem or motivation
+      description: What problem does this solve, especially for Android/Termux or long-running sessions?
     validations:
       required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you would like it to work (or leave notes on alternatives you considered).
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Termux / Android / Packaging
+        - Compaction / Context management
+        - KV-cache / Performance
+        - Provider integration
+        - CLI / TUI / Commands
+        - Documentation / Benchmarking
+        - Other
+    validations:
+      required: false

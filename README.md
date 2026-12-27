@@ -1,201 +1,467 @@
 # Ghost 👻
 
-An open source AI coding agent for the terminal, built to run on Android (Termux, aarch64).
+**An open-source AI coding agent for Android/Termux ARM64, engineered for long-running sessions, stable KV-prefix caching, and low-cost context compaction.**
 
-Ghost is a fork of [OpenCode](https://github.com/anomalyco/opencode) (originally sst/opencode), released under the MIT license.
+[![Release](https://img.shields.io/github/v/release/bello6234/ghost-agent?label=release)](https://github.com/bello6234/ghost-agent/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-Android%20%7C%20Termux%20ARM64-3DDC84)](https://github.com/bello6234/ghost-agent/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Built with Bun](https://img.shields.io/badge/runtime-Bun%201.3.14-black)](https://bun.sh)
+[![Issues](https://img.shields.io/github/issues/bello6234/ghost-agent)](https://github.com/bello6234/ghost-agent/issues)
 
-## Status
+Ghost is a fork of [OpenCode](https://github.com/anomalyco/opencode) (originally `sst/opencode`), released under the MIT License. It retains upstream attribution and core architecture while adding Android/Termux ARM64 packaging and source-level token, KV-cache, and compaction optimizations.
 
-Prebuilt Android/Termux ARM64 binaries are available on [GitHub Releases](https://github.com/bello6234/ghost-agent/releases/latest).
-
-## Links
-
-- Issues: https://github.com/bello6234/ghost-agent/issues
-
-## Configuration
-
-Ghost reads `ghost.json` / `ghost.jsonc` and a `.ghost/` directory (agents, commands, skills, plugins, tools, themes).
-Legacy `opencode.json` and `.opencode/` files are still read, and old OpenCode data and config directories are copied on first launch.
-Environment variables use the `GHOST_` prefix (`OPENCODE_` variables are still accepted).
-
-## Attribution and licensing
-
-- Original work: Copyright (c) 2025 opencode, MIT license.
-- Modifications: Copyright (c) 2026 GHOST 👻, MIT license.
-- The full license text is in [LICENSE](LICENSE). The upstream notice is kept as required.
-- Ghost is not affiliated with or endorsed by the OpenCode project or its authors.
-- The OpenCode name, logo and domains are not used as Ghost branding.
-
-## Hosted services
-
-Ghost can still connect to OpenCode Zen and OpenCode Go (provider id `opencode`) and to the OpenCode models catalog.
-Those are third-party services run by the OpenCode team; their terms apply and may restrict non-OpenCode clients.
-Other providers and local models work independently of them.
+> [!NOTE]
+> **Status:** Prebuilt standalone `linux-arm64-musl` binaries are published on [GitHub Releases](https://github.com/bello6234/ghost-agent/releases/latest) (latest: `v0.1.2-termux`). Other platforms can be built from source, but only Android/Termux ARM64 is actively tested and supported by this fork.
 
 ---
 
-## Token, Context & KV-Cache Optimization
+## Contents
 
-Standard CLI coding agents burn through tokens quickly on long sessions due to broken KV prefix caches, uncapped tool outputs, bloated instruction files, re-sent reasoning blocks, and runaway compaction loops.
+- [Why Ghost exists](#why-ghost-exists)
+- [Main features](#main-features)
+- [Ghost vs. stock OpenCode](#ghost-vs-stock-opencode)
+- [Architecture overview](#architecture-overview)
+- [Platform compatibility](#platform-compatibility)
+- [Installation (Android / Termux ARM64)](#installation-android--termux-arm64)
+- [First-run tutorial](#first-run-tutorial)
+- [Provider configuration](#provider-configuration)
+- [Configuration reference](#configuration-reference)
+- [Environment variables](#environment-variables)
+- [Usage examples](#usage-examples)
+- [Benchmarks](#benchmarks)
+- [Building from source](#building-from-source)
+- [Troubleshooting](#troubleshooting)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [Security](#security)
+- [License and attribution](#license-and-attribution)
 
-**Ghost** ships with a DeepSeek-optimized context and token management layer baked directly into the binary—no external proxies or manual prompt trimming required.
+---
 
-### Summary of Impact
+## Why Ghost exists
 
-| Metric | Before | After |
+Running an AI coding agent directly on an Android phone in Termux—without a laptop, remote VM, or external proxy—surfaces three practical problems:
+
+1. **Packaging:** Upstream does not ship a standalone Termux ARM64 release with the musl loader and runtime libraries required on Android Bionic.
+2. **Token and KV-cache waste:** Dynamic system prompts, fluctuating MCP tool ordering, in-place message mutations, uncapped post-hook tool outputs, and accumulated `reasoning_content` break prefix caches and inflate input costs on long sessions.
+3. **Compaction instability and cost:** When auto-compaction triggers too aggressively or ratchets upward after reordering tail messages, long runs burn uncached tokens or loop.
+
+Ghost addresses all three directly in the binary and release workflow.
+
+---
+
+## Main features
+
+All items below reflect behavior verified in this repository's source code:
+
+- **Android/Termux ARM64 standalone packaging:** Prebuilt `linux-arm64-musl` binary plus required musl runtime loader, packaged with a `.sha256` checksum on GitHub Releases.
+- **Deterministic KV-prefix preservation:**
+  - `packages/opencode/src/session/system.ts` omits dynamic dates from environment prompts, sorts `<available_references>` with `localeCompare`, and uses compact skill indexing (`Skill.fmt(list, { verbose: false })`).
+  - `packages/opencode/src/session/tools.ts` sorts MCP tools alphabetically (`localeCompare`) before serialization.
+  - `packages/opencode/src/session/reminders.ts` returns a shallow copy with deduplicated synthetic parts instead of mutating historical user messages in place.
+- **Context ceiling & anti-loop compaction guards:**
+  - `packages/opencode/src/session/overflow.ts` and `packages/core/src/session/compaction.ts` enforce `DEFAULT_MAX_CONTEXT = 64_000` and `DEFAULT_COMPACT_AT = 48_000` (overridable via `GHOST_MAX_CONTEXT` and `GHOST_COMPACT_AT`), clamping thresholds safely.
+  - `canAutoCompact` enforces a 2-turn cooldown (`MIN_TURNS_BETWEEN_COMPACTIONS = 2`), skips reordered pre-compaction tail messages (`msg.info.id <= summaryMsg.info.id`), and applies a baseline growth guard (`max(2_000, floor(threshold * 0.25))`) when the post-compaction baseline already meets or exceeds the threshold.
+  - `packages/opencode/src/session/prompt.ts` avoids waking a finished text-only turn with auto-compaction and auto-continue.
+  - `packages/core/src/session/compaction.ts` summary template explicitly separates edits **already written to disk** from edits **still pending** so resuming agents avoid re-applying completed edits.
+- **Tool-output sanitization & shell cap:**
+  - `packages/opencode/src/tool/truncate.ts` strips ANSI escape sequences, trailing spaces, and excessive blank lines via `sanitizeAndCap()`, keeping a 60% head / 40% tail window capped at `DEFAULT_MAX_TOOL_CHARS = 8_000` (`GHOST_MAX_TOOL_CHARS`).
+  - `packages/opencode/src/session/tools.ts` runs `Truncate.sanitizeAndCap()` *after* `tool.execute.after` hooks so plugin hooks cannot bypass the ceiling.
+  - `packages/opencode/src/tool/shell.ts` caps shell output preview metadata (`MAX_METADATA_LENGTH`) to `12_000` chars (down from `30_000`).
+- **Instruction file budgeting:**
+  - `packages/opencode/src/session/instruction.ts` drops deprecated `CONTEXT.md` auto-injection and caps loaded instruction files (`AGENTS.md`, `CLAUDE.md`) at `DEFAULT_MAX_INSTRUCTION_CHARS = 6_000` (`GHOST_MAX_INSTRUCTION_CHARS`).
+- **Turn-scoped reasoning retention:**
+  - `packages/opencode/src/provider/transform.ts` keeps interleaved reasoning fields (such as `reasoning_content`) intact for assistant messages within the active tool-call turn (`idx > lastUserIdx`, required by DeepSeek to avoid `400` errors) and sends `""` for completed older turns.
+  - Setting `GHOST_DISABLE_THINKING=1` (or `true`) strips reasoning text across all assistant messages.
+- **Optional free NVIDIA compaction offloading with fallback:**
+  - `packages/opencode/src/session/compaction.ts` routes compaction to `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` when `NVIDIA_API_KEY` is available (overridable via `GHOST_COMPACT_MODEL` or `agent.compaction.model`).
+  - `packages/opencode/src/provider/provider.ts` performs a read-only check of `~/.zshrc` and `~/.bashrc` for `NVIDIA_API_KEY` if not already set in the environment or provider config.
+  - On override failure, error, or empty summary, Ghost deletes the partial assistant message (`session.removeMessage`) and retries compaction with the session's main model.
+- **Additional Ghost commands:** Includes `/goal` (autonomous goal execution prompt template) and `/btw` (compact side-question prompt template) in `packages/opencode/src/command/index.ts`, plus `/swarm` and `/teamwork` orchestration commands.
+- **Legacy compatibility:** `packages/opencode/src/ghost-env.ts` maps unset `OPENCODE_*` variables to `GHOST_*` at startup, and `packages/opencode/src/config/config.ts` loads both `ghost.json`/`ghost.jsonc`/`.ghost/` and legacy `opencode.json`/`opencode.jsonc`/`.opencode/`.
+
+---
+
+## Ghost vs. stock OpenCode
+
+| Capability | Stock OpenCode | Ghost (`ghost-rebrand`) |
 | :--- | :--- | :--- |
-| **KV Prefix Cache** | Invalidated frequently by dynamic dates, unsorted MCP schemas, and in-place message mutations | Byte-identical prefix preserved across turns for consistent DeepSeek cache hits (up to ~90% input cost reduction on cached tokens) |
-| **Turn-1 Prompt Baseline** | ~14.7K–16.7K tokens (bloated by deprecated `CONTEXT.md`, verbose skill lists, and uncapped instructions) | Trimmed by dropping deprecated `CONTEXT.md` (~8K tokens), compacting skill indexing, and capping instruction files |
-| **Multi-Turn Reasoning Overhead** | `reasoning_content` accumulated on every assistant turn indefinitely | Retained only for the active tool-call turn; stripped on completed older turns |
-| **Tool Output Spikes** | Post-hook tool outputs could bypass truncation and blow up context | Hard-capped and sanitized immediately after `tool.execute.after` |
-| **Auto-Compaction Stability** | Could collapse threshold to `0` and enter infinite compaction loops | Strictly clamped thresholds with a 2-turn cooldown and baseline growth guard |
+| **Android / Termux ARM64 release** | No official standalone Termux ARM64 tarball | Prebuilt `linux-arm64-musl` binary + loader + `.sha256` checksum |
+| **Default context / compact ceiling** | Model context minus fixed buffer | Clamped `GHOST_MAX_CONTEXT=64000` / `GHOST_COMPACT_AT=48000` |
+| **KV-prefix cache hygiene** | Dynamic prompt/ordering/mutation churn possible | Static env prompt, sorted refs & MCP tools, immutable reminders, compact skill index |
+| **Post-hook tool output cap** | Hook output can exceed truncation cap | `Truncate.sanitizeAndCap()` runs after `tool.execute.after` (default `8000` chars) |
+| **Instruction file budget** | Loads `CONTEXT.md` (deprecated) and uncapped files | Drops `CONTEXT.md`; caps files at `6000` chars (`GHOST_MAX_INSTRUCTION_CHARS`) |
+| **Older-turn `reasoning_content`** | Re-sent on historical assistant turns | Sent only for active tool-call turn; `""` on older turns; optional `GHOST_DISABLE_THINKING` |
+| **Auto-compaction offloading** | Uses main model unless manually configured | Auto-offloads to `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` when `NVIDIA_API_KEY` is found |
+| **Compaction failure handling** | Stops/fails if override errors | Removes partial message and retries with main model |
+| **Compaction anti-ratchet guard** | Not present | 2-turn cooldown + reordered tail skip + baseline growth check |
+| **Config & env compatibility** | `opencode.json` / `OPENCODE_*` | `ghost.json` / `.ghost/` / `GHOST_*` (with legacy `opencode` fallback) |
 
 ---
 
-### Architectural Changes
+## Architecture overview
 
-#### 1. KV Prefix Cache Protection
-DeepSeek's automatic KV caching requires the prompt prefix (system prompt + tool definitions + earlier messages) to remain byte-for-byte identical between turns. Ghost eliminates every silent cache-buster in the pipeline:
-* **Static System Prompts (`packages/opencode/src/session/system.ts`):** Removed dynamic timestamps/dates from the system prompt and disabled destructive history pruning that shifts earlier message indices.
-* **Deterministic MCP Tool Ordering (`packages/opencode/src/session/tools.ts`):** Sorts MCP tool schemas alphabetically by name prior to serialization so fluctuating server registration order never invalidates the prefix cache.
-* **Immutable Reminder Injection (`packages/opencode/src/session/reminders.ts`):** Replaced in-place `userMessage.parts.push()` mutations with a deduplicated shallow copy so historical user messages are never modified retroactively.
+Ghost is a Bun + Turborepo TypeScript monorepo. Runtime dependencies flow strictly from `schema` to `core`/`protocol`, and from those into `server` (`client` depends only on `schema` and `protocol`).
 
-#### 2. Context Ceiling & Anti-Loop Compaction Guard
-* **Clamped Compaction Thresholds (`packages/opencode/src/session/overflow.ts`, `compaction.ts`):** Enforces explicit context (`GHOST_MAX_CONTEXT`) and compaction (`GHOST_COMPACT_AT`) ceilings, fixing a calculation edge case where custom thresholds could collapse to `0`.
-* **Compaction Loop Prevention (`packages/opencode/src/session/prompt.ts`, `compaction.ts`):** Added a **2-turn cooldown** after compaction, a **baseline growth check** (preventing re-compaction if token count hasn't meaningfully grown), and clean loop exits on text-only assistant responses.
-* **Exit Crash Fix:** Resolved `err_96c23921` caused by an invalid `sessions.parts()` reference during session teardown.
+```text
+ghost-src/
+├── packages/
+│   ├── opencode/        # Main CLI, sessions, compaction, providers, tools, MCP, LSP, server
+│   ├── core/            # Shared domain services, flags, database, compaction prompt builder
+│   ├── schema/          # Shared schemas (Effect Schema)
+│   ├── protocol/        # Public HTTP/API protocol definitions
+│   ├── server/          # HTTP server layer (Hono)
+│   ├── client/          # Generated & runtime API client
+│   ├── tui/             # Terminal UI (SolidJS + OpenTUI)
+│   ├── app/             # Web UI (SolidJS)
+│   ├── desktop/         # Electron desktop wrapper (upstream-derived)
+│   ├── llm/             # LLM abstractions
+│   ├── plugin/          # Plugin SDK (@ghost-ai/plugin)
+│   ├── sdk/ & sdk-next/ # JavaScript SDKs
+│   ├── http-recorder/   # Deterministic HTTP cassette recorder for tests
+│   └── ...              # Additional upstream workspace packages
+├── docs/
+│   ├── benchmarks/      # Benchmark methodology, measured logs, limitations
+│   ├── RELEASE.md       # Versioning, ARM64 build, archive, and checksum guide
+│   └── LAUNCH.md        # Social preview, topics, demo script, announcement draft
+├── .github/
+│   ├── ISSUE_TEMPLATE/  # Bug, feature, installation, and performance issue forms
+│   └── workflows/       # Active Ghost CI & Termux ARM64 build workflow
+├── ROADMAP.md           # Public development roadmap
+├── CONTRIBUTING.md      # Contributor guide
+└── SECURITY.md          # Security model & responsible disclosure policy
+```
 
-#### 3. Input, Instruction & Tool Output Capping
-* **Post-Hook Tool Sanitization (`packages/opencode/src/session/tools.ts`):** Runs `Truncate.sanitizeAndCap()` directly after `tool.execute.after` hooks so large command outputs, logs, or file reads cannot bypass the character ceiling.
-* **Instruction File Budgeting (`packages/opencode/src/session/instruction.ts`):** Removed deprecated `CONTEXT.md` auto-injection and applied a strict character ceiling (`GHOST_MAX_INSTRUCTION_CHARS`) to both root `AGENTS.md` files and subdirectory `<system-reminder>` injections triggered during file reads.
-* **Compact Skill Index (`packages/opencode/src/session/system.ts`):** Switched `Skill.fmt()` to `verbose: false`, replacing multi-line skill descriptions with a compact one-line index on Turn 1.
-
-#### 4. Reasoning / Thinking Token Control
-* **Turn-Scoped Reasoning Retention (`packages/opencode/src/provider/transform.ts`):** DeepSeek APIs require `reasoning_content` to remain intact for assistant messages within an active tool-call loop (`idx > lastUserIdx`), or the API returns a `400` error. Ghost preserves `reasoning_content` during the active turn and sends `""` for all completed older turns so thinking blocks do not compound across long conversations.
-* **Optional Thinking Toggle:** Supports `GHOST_DISABLE_THINKING=1` to omit reasoning tokens entirely for faster, lower-latency CLI responses.
+> [!IMPORTANT]
+> Internal package names such as `packages/opencode` and root `"name": "opencode"` are intentionally retained for upstream fork compatibility and smooth merges. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ---
 
-### Configuration (Environment Variables)
+## Platform compatibility
 
-All defaults are compiled into the `ghost` binary and work out of the box. Override any limit per session or in your shell profile (`~/.zshrc` / `~/.bashrc`):
-
-| Variable | Default | Scope / File | Description |
-| :--- | :--- | :--- | :--- |
-| `GHOST_MAX_CONTEXT` | `32000` | `session/overflow.ts` | Maximum context window ceiling (tokens) |
-| `GHOST_COMPACT_AT` | `24000` | `session/overflow.ts` | Token threshold that triggers auto-compaction |
-| `GHOST_MAX_TOOL_CHARS` | `8000` | `session/tools.ts` | Max characters kept per tool output after execution hooks |
-| `GHOST_MAX_INSTRUCTION_CHARS` | `6000` | `session/instruction.ts` | Max characters per loaded instruction file (`AGENTS.md`, subdir `<system-reminder>`) |
-| `GHOST_DISABLE_THINKING` | `false` | `provider/transform.ts` | Set to `1` or `true` to disable `reasoning_content` |
-
-### Usage Examples
-
-~~~bash
-# Default optimized mode (32k max context, 24k compact trigger, 8k tool cap)
-ghost -m deepseek/deepseek-flash
-
-# Ultra-fast, low-latency mode (disable thinking/reasoning blocks)
-GHOST_DISABLE_THINKING=1 ghost -m deepseek/deepseek-flash
-
-# Heavy refactoring session (temporarily expand context & tool ceilings)
-GHOST_MAX_CONTEXT=64000 GHOST_COMPACT_AT=48000 GHOST_MAX_TOOL_CHARS=16000 ghost
-~~~
+| Platform | Status | Notes |
+| :--- | :--- | :--- |
+| **Android / Termux (`aarch64` / ARM64)** | **Supported (Primary)** | Prebuilt `ghost-termux-arm64.tar.gz` (`linux-arm64-musl` + loader) tested on Termux |
+| **Linux (`x64` / `arm64`, glibc or musl)** | Untested in this fork | Upstream build targets exist in `packages/opencode/script/build.ts`; build from source |
+| **macOS (`arm64` / `x64`)** | Untested in this fork | Upstream build targets exist; not validated by Ghost releases |
+| **Windows (`x64`)** | Untested in this fork | Upstream build targets exist; not validated by Ghost releases |
 
 ---
 
 ## Installation (Android / Termux ARM64)
 
-### Option 1: Prebuilt Binary (Recommended)
+### Option 1: Prebuilt release binary (recommended)
 
-Download the latest release (`ghost` + `ld-musl-aarch64.so.1`) and install the Termux launcher wrapper:
+#### 1. Install Termux prerequisites
 
-~~~bash
+```bash
+pkg update && pkg install -y curl tar coreutils ca-certificates
+```
+
+#### 2. Download and verify the latest release
+
+```bash
 mkdir -p "$HOME/.ghost"
-curl -fsSL https://github.com/bello6234/ghost-agent/releases/latest/download/ghost-termux-arm64.tar.gz \
-  | tar -xz -C "$HOME/.ghost"
-chmod +x "$HOME/.ghost/ghost" "$HOME/.ghost/ld-musl-aarch64.so.1"
+cd "$HOME/.ghost"
 
+curl -fsSL -o ghost-termux-arm64.tar.gz \
+  https://github.com/bello6234/ghost-agent/releases/latest/download/ghost-termux-arm64.tar.gz
+curl -fsSL -o ghost-termux-arm64.tar.gz.sha256 \
+  https://github.com/bello6234/ghost-agent/releases/latest/download/ghost-termux-arm64.tar.gz.sha256
+
+sha256sum -c ghost-termux-arm64.tar.gz.sha256
+```
+
+#### 3. Extract and set executable permissions
+
+```bash
+tar -xzf ghost-termux-arm64.tar.gz -C "$HOME/.ghost"
+chmod +x "$HOME/.ghost/ghost" "$HOME/.ghost/ld-musl-aarch64.so.1"
+rm -f ghost-termux-arm64.tar.gz ghost-termux-arm64.tar.gz.sha256
+```
+
+#### 4. Install the Termux launcher wrapper
+
+Ghost's ARM64 build targets `musl`, while Termux runs on Android Bionic. Unsetting `LD_PRELOAD`, passing `--library-path "$HOME/.ghost"`, and pointing `SSL_CERT_FILE` at Termux's CA bundle prevents loader and TLS errors.
+
+```bash
 cat <<'WRAP' > "$PREFIX/bin/ghost"
 #!/data/data/com.termux/files/usr/bin/sh
-exec "$HOME/.ghost/ld-musl-aarch64.so.1" "$HOME/.ghost/ghost" "$@"
+unset LD_PRELOAD
+export GHOST_DISABLE_CHANNEL_DB=1
+export GHOST_DISABLE_AUTOUPDATE=1
+export SSL_CERT_FILE="$PREFIX/etc/tls/cert.pem"
+exec "$HOME/.ghost/ld-musl-aarch64.so.1" --library-path "$HOME/.ghost" "$HOME/.ghost/ghost" "$@"
 WRAP
 chmod +x "$PREFIX/bin/ghost"
+```
 
+#### 5. Confirm `PATH` and verify installation
+
+`$PREFIX/bin` is normally on `PATH` in Termux. If `command -v ghost` fails, add `export PATH="$PREFIX/bin:$PATH"` to your `~/.bashrc` or `~/.zshrc` and restart your shell.
+
+```bash
+command -v ghost
 ghost --version
-~~~
+```
 
-### Option 2: Build from Source in Termux
+> [!NOTE]
+> The wrapper sets `GHOST_DISABLE_AUTOUPDATE=1` because Ghost does not auto-update from upstream OpenCode. To upgrade, repeat steps 2–3 with the newer release tarball.
 
-Requires `git`, `bun`, and `python3` in Termux:
+### Option 2: Build from source
 
-~~~bash
-git clone -b ghost-rebrand https://github.com/bello6234/ghost-agent.git ~/ghost-src
-cd ~/ghost-src/packages/opencode
-bun run script/build.ts --target=linux-arm64-musl --skip-embed-web-ui
-cp dist/opencode-linux-arm64-musl/bin/ghost "$HOME/.ghost/ghost"
-chmod +x "$HOME/.ghost/ghost"
-~~~
+See [Building from source](#building-from-source) below.
 
 ---
 
-## Verified Benchmarks (Live Termux Runs)
+## First-run tutorial
 
-Measured directly from Ghost's local SQLite WAL database on Android/Termux ARM64 (`deepseek/deepseek-flash`, off-peak pricing, `GHOST_COMPACT_AT=24000`, `GHOST_MAX_CONTEXT=32000`, `GHOST_MAX_TOOL_CHARS=8000`):
+1. **Choose a provider and export your API key** in `~/.bashrc` or `~/.zshrc` (example with DeepSeek):
+   ```bash
+   export DEEPSEEK_API_KEY="sk-..."
+   # Optional: enable free NVIDIA compaction offloading
+   export NVIDIA_API_KEY="nvapi-..."
+   ```
+   Reload your shell (`source ~/.bashrc` or `source ~/.zshrc`).
+2. **Enter any project directory** and launch Ghost:
+   ```bash
+   cd ~/my-project
+   ghost
+   ```
+3. **Or specify a model directly:**
+   ```bash
+   ghost -m deepseek/deepseek-flash
+   ```
+4. **Try useful built-in commands inside the TUI:**
+   - `/help` — show usage and actions
+   - `/btw <question>` — ask a quick side question
+   - `/goal <objective>` — run an autonomous goal prompt template
+5. **Run a headless check** (verify CLI without starting the TUI):
+   ```bash
+   ghost --help
+   ```
 
-### Compaction Anti-Ratcheting Fix: Before vs. After
-
-| Metric | Pre-Fix Run (37 Turns) | Post-Fix Run (106 Turns, `v0.1.1`) |
-| :--- | :--- | :--- |
-| **Total Turns / Compactions** | `37` turns / `4` compactions | `106` turns / `16` compactions |
-| **Compaction Trigger Points** | Ratcheted `24.8K -> 30.4K -> 40.3K -> 47.3K` | Held steady at **`24.0K–27.2K`** across all 16 cycles (never breached `32K`) |
-| **Compaction Input Size** | Climbed `3.8K -> 9.5K -> 11.2K -> 13.6K` | Stabilized (`3.0K–9.6K`, back down to `3.8K` on C16) |
-| **KV Prefix Cache Hit Rate** | `81.8%` overall (`82.9%` T2+) | **`84.7%`** overall (**`84.6%`** T2+, peaking at **`99%`**) |
-| **Input Tokens (Hit / Miss)** | `759.9K` hit / `168.5K` miss | **`1.67M`** hit / `301.1K` miss |
-| **Output / Reasoning Tokens** | `9.4K` out / `7.4K` reas (`44.2%`) | `36.2K` out / `23.3K` reas (`39.1%`) |
-| **Estimated Cost vs. Savings** | `$0.0376` spent · `$0.1117` saved (~75% off) | **`$0.0859`** spent · **`$0.2453`** saved (~74% off uncached `~$0.331`) |
-
-### Cross-Session & Post-Compaction Cache Retention
-* **Post-compaction prefix survival:** Every turn immediately following compaction consistently re-hit **`12.2K–12.3K`** cached tokens, confirming the static system prompt and sorted MCP tool schemas stay byte-identical across compactions.
-* **Fresh session Turn-1 hit:** Starting a brand-new session in the same repo immediately hit **`98%`** cache (`12.0K` hit / `253` miss, `$0.0001`).
-* **Subagent / swarm Turn-1 hit:** Spawned swarm workers inherited the main prefix immediately at **`97%`** cache hit (`10.2K` hit / `283` miss, `$0.0001`).
+> **Screenshot placement:** Terminal UI screenshots captured from a real Android/Termux session should be added at `docs/assets/ghost-termux-tui.png` and embedded here once captured.
 
 ---
 
-## Free Compaction Offloading (NVIDIA)
+## Provider configuration
 
-Because Ghost's KV-cache optimizations push normal turns to ~85% cache hit rates, uncached auto-compaction calls can make up ~35% of long-session spend. Ghost automatically offloads compaction to a free NVIDIA model while keeping your main model (e.g., DeepSeek) untouched for all normal coding turns.
+Ghost supports the upstream provider catalog and configuration schema (`ghost.json` / `ghost.jsonc`), plus legacy `opencode.json` / `opencode.jsonc`.
 
-### Quick Setup
-1. Grab a free API key from [build.nvidia.com](https://build.nvidia.com/settings/api-keys).
-2. Add it to your `~/.zshrc` or `~/.bashrc`:
+### Free NVIDIA compaction offloading (optional)
+
+When normal coding turns achieve high KV-cache hit rates, uncached compaction calls can become a noticeable share of session spend. Ghost automatically offloads auto-compaction to a free NVIDIA model when an API key is detected:
+
+1. Create an API key at [build.nvidia.com](https://build.nvidia.com/settings/api-keys).
+2. Add it to your shell config (or export it):
    ```bash
    export NVIDIA_API_KEY="nvapi-..."
    ```
-3. Run `ghost` normally. Even if `NVIDIA_API_KEY` isn't exported in the current shell or configured in `ghost.json`, Ghost performs a read-only check of `~/.zshrc` and `~/.bashrc`, autoloads NVIDIA, and routes auto-compaction to `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` at **$0**.
+3. Even if `NVIDIA_API_KEY` is not exported in the current shell or written into `ghost.json`, Ghost performs a read-only check of `~/.zshrc` and `~/.bashrc` and autoloads the `nvidia` provider using `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` for compaction.
 
-### Override Priority & Automatic Fallback
-1. **`GHOST_COMPACT_MODEL` env var** (highest priority):
-   - Set to any `"provider/model"` (e.g., `GHOST_COMPACT_MODEL="nvidia/poolside/laguna-xs-2.1" ghost`).
-   - Set to `main`, `off`, or `none` to disable offloading and always compact with the main session model.
-2. **`agent.compaction.model`** in `ghost.json`.
-3. **Auto-default:** `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` whenever `NVIDIA_API_KEY` is found.
-4. **Runtime fallback:** If no NVIDIA key is present—or if the compaction model hits a `429` rate limit, times out, errors out, or returns a blank summary—Ghost cleans up any partial message and automatically retries compaction with your main session model so autonomous loops never stall.
+**Resolution priority:**
+1. `GHOST_COMPACT_MODEL` env var (`provider/model`, or `main` / `off` / `none` to disable offloading)
+2. `agent.compaction.model` in `ghost.json`
+3. Auto-default: `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` when `NVIDIA_API_KEY` is found
+4. **Automatic fallback:** If no NVIDIA key is present—or if the override returns an error, times out, or produces an empty summary—Ghost removes the partial message and retries compaction with your main session model.
+
+### Hosted OpenCode services notice
+
+Ghost retains compatibility with OpenCode Zen, OpenCode Go (provider ID `opencode`), and the OpenCode models catalog. Those are third-party services operated by the OpenCode team; their terms apply and may restrict non-OpenCode clients. Other providers (such as DeepSeek, Anthropic, OpenAI, Google, NVIDIA, and local endpoints) operate independently.
 
 ---
 
-## Why Ghost CLI vs. Stock OpenCode
+## Configuration reference
 
-| Capability | Stock OpenCode | Ghost CLI (`v0.1.2-termux`) |
-| :--- | :--- | :--- |
-| **Long-Session KV Cache** | Cache frequently breaks on tool/context churn | **~84–85% sustained hit rate** (91–98% right after compaction) |
-| **Compaction Cost** | Paid by main model (`$0.0014–$0.0027` per compaction, ~35% of spend) | **$0.0000** via automatic free NVIDIA offloading (`nemotron-3.5-super-vl-120b-a12b`) |
-| **NVIDIA Key Setup** | Requires manual `ghost.json` provider config | **Zero-config**: read-only auto-detection from `~/.zshrc` / `~/.bashrc` |
-| **Compaction Resilience** | Fails or stalls on free-tier 429/timeout | **Automatic runtime fallback** to main model with stale-message cleanup |
-| **Context Ratcheting** | Can grow/loop aggressively on long runs | **Anti-ratcheting fix** keeps context tight across 300+ turns |
-| **Android / Termux** | No official standalone Termux ARM64 build | **Prebuilt standalone ARM64 musl binary** (`releases/latest`) — no PC needed |
+Ghost searches configuration in this order (later files override earlier ones):
 
-### Verified Live Benchmark (AutoCAD-CS, 348 Turns)
-* **Main model:** `deepseek/deepseek-flash`
-* **Auto-compactor:** `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` (**$0.0000** per compaction)
-* **KV-cache hit rate:** **84.5%** overall (`91–98%` immediately after compaction)
-* **Total spend:** **$0.2893** spent | **$0.8255** saved via caching & free compaction
+- Global config: `opencode.json`, `opencode.jsonc`, `ghost.json`, `ghost.jsonc` inside the global config directory
+- Project directory: `.ghost/` and legacy `.opencode/` (agents, commands, skills, plugins, tools, themes)
+- Explicit overrides: `GHOST_CONFIG`, `GHOST_CONFIG_DIR`, `GHOST_CONFIG_CONTENT`
+
+Example `ghost.json`:
+
+```json
+{
+  "autoupdate": false,
+  "agent": {
+    "compaction": {
+      "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+    }
+  }
+}
+```
+
+To disable auto-compaction offloading completely in config, use `GHOST_COMPACT_MODEL=main` (or `off` / `none`) at runtime.
+
+---
+
+## Environment variables
+
+All Ghost-specific variables use the `GHOST_` prefix. Legacy `OPENCODE_*` variables are automatically mapped to `GHOST_*` at startup when the `GHOST_*` variable is unset (`packages/opencode/src/ghost-env.ts`).
+
+### Optimization & compaction controls
+
+| Variable | Default | Source | Description |
+| :--- | :--- | :--- | :--- |
+| `GHOST_MAX_CONTEXT` | `64000` | `packages/opencode/src/session/overflow.ts`, `packages/core/src/session/compaction.ts` | Maximum context window ceiling (tokens) |
+| `GHOST_COMPACT_AT` | `48000` | `packages/opencode/src/session/overflow.ts`, `packages/core/src/session/compaction.ts` | Token threshold triggering auto-compaction |
+| `GHOST_MAX_TOOL_CHARS` | `8000` | `packages/opencode/src/tool/truncate.ts` | Max characters retained per tool output after hooks |
+| `GHOST_MAX_INSTRUCTION_CHARS` | `6000` | `packages/opencode/src/session/instruction.ts` | Max characters kept per loaded instruction file (`AGENTS.md`, `CLAUDE.md`) |
+| `GHOST_DISABLE_THINKING` | `false` | `packages/opencode/src/provider/transform.ts` | Set `1` or `true` to omit interleaved reasoning content |
+| `GHOST_COMPACT_MODEL` | auto (`nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` if key found) | `packages/opencode/src/session/compaction.ts` | Override compaction model (`provider/model`) or disable offload (`main`, `off`, `none`) |
+
+### Runtime, config, and server flags
+
+| Variable | Default | Source | Description |
+| :--- | :--- | :--- | :--- |
+| `GHOST_DISABLE_AUTOUPDATE` | `false` | `packages/core/src/flag/flag.ts` | Disable update checks (recommended in Termux wrapper) |
+| `GHOST_DISABLE_CHANNEL_DB` | `false` | `packages/core/src/database/database.ts` | Set `1`/`true` to skip channel-suffixed DB naming |
+| `GHOST_DISABLE_PROJECT_CONFIG` | `false` | `packages/core/src/flag/flag.ts` | Ignore project-local config and instruction files |
+| `GHOST_CONFIG` | unset | `packages/core/src/flag/flag.ts` | Path to a custom config file |
+| `GHOST_CONFIG_DIR` | unset | `packages/core/src/flag/flag.ts` | Path to a custom config directory |
+| `GHOST_CONFIG_CONTENT` | unset | `packages/core/src/flag/flag.ts` | Inline JSON config string |
+| `GHOST_SERVER_PASSWORD` | unset | `packages/core/src/flag/flag.ts` | Enables HTTP Basic Auth for `ghost serve` / `ghost web` |
+| `GHOST_SERVER_USERNAME` | `opencode` (CLI default) | `packages/opencode/src/cli/cmd/run.ts`, `attach.ts` | Basic Auth username for server/client commands |
+| `GHOST_DISABLE_AUTOCOMPACT` | `false` | `packages/core/src/flag/flag.ts` | Disable auto-compaction via flag |
+| `GHOST_DISABLE_PRUNE` | `false` | `packages/core/src/flag/flag.ts` | Disable pruning flag |
+
+---
+
+## Usage examples
+
+```bash
+# Default mode (64K max context, 48K compaction trigger, 8K tool output cap)
+ghost -m deepseek/deepseek-flash
+
+# Tighter context profile (matches the historical v0.1.1 benchmark settings)
+GHOST_MAX_CONTEXT=32000 GHOST_COMPACT_AT=24000 ghost -m deepseek/deepseek-flash
+
+# Lower-latency mode without reasoning_content
+GHOST_DISABLE_THINKING=1 ghost -m deepseek/deepseek-flash
+
+# Force compaction to stay on your main session model
+GHOST_COMPACT_MODEL=main ghost -m deepseek/deepseek-flash
+
+# Start an authenticated headless server (always set a password)
+GHOST_SERVER_PASSWORD="change-me" ghost serve --port 4096
+```
+
+---
+
+## Benchmarks
+
+Ghost's previously recorded Termux runs were measured with **`GHOST_COMPACT_AT=24000`** and **`GHOST_MAX_CONTEXT=32000`** (the defaults prior to commit `6d1981a4ad`, which raised defaults to **`48000` / `64000`**). No new benchmark has been executed at `48K / 64K` yet.
+
+Summary of previously recorded runs (see [docs/benchmarks/README.md](docs/benchmarks/README.md) for methodology, measured vs. estimated numbers, and limitations):
+
+| Run | Config | Turns / Compactions | KV-Cache Hit Rate | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| Pre-fix baseline | `24K / 32K`, `deepseek/deepseek-flash` | 37 / 4 | `81.8%` overall | Triggers ratcheted `24.8K -> 47.3K` |
+| Post-fix (`v0.1.1-termux`) | `24K / 32K`, `deepseek/deepseek-flash` | 106 / 16 | `84.7%` overall | Triggers held steady at `24.0K–27.2K`; est. `$0.0859` off-peak |
+| Live session (`v0.1.2-termux`) | `24K / 32K`, `deepseek/deepseek-flash` + NVIDIA `nemotron-3.5-super-vl-120b-a12b` | 348 turns | `84.5%` overall (`91–98%` post-compaction) | Compactions offloaded at `$0.0000` |
+
+> [!WARNING]
+> **Raw SQLite/WAL session logs are not committed to this repository**, so the figures above represent historical runs previously recorded in this repo's README and release notes. They are not re-verified automatically by CI. Cost figures are estimates based on off-peak provider pricing at the time of measurement.
+
+---
+
+## Building from source
+
+Requires **Bun 1.3.14** (or compatible `1.3+`), **Git**, and **Python 3** (for native install scripts if needed).
+
+```bash
+git clone -b ghost-rebrand https://github.com/bello6234/ghost-agent.git ~/ghost-src
+cd ~/ghost-src
+bun install
+```
+
+Build the standalone Android/Termux (`linux-arm64-musl`) binary without the embedded web UI:
+
+```bash
+cd ~/ghost-src/packages/opencode
+bun run script/build.ts --target=linux-arm64-musl --skip-embed-web-ui
+```
+
+Output binary path (the directory uses `pkg.name`, which remains `opencode` for fork compatibility):
+
+```text
+packages/opencode/dist/opencode-linux-arm64-musl/bin/ghost
+```
+
+For Termux packaging, runtime library bundling (`ld-musl-aarch64.so.1`, `libc.musl-aarch64.so.1`, `libgcc_s.so.1`, `libstdc++.so.6`), and checksums, see [docs/RELEASE.md](docs/RELEASE.md).
+
+### Running in development
+
+```bash
+bun run dev           # Run CLI from source in packages/opencode
+bun run dev <dir>     # Run against another directory
+bun run lint          # Run oxlint
+```
+
+Run `bun typecheck` and `bun test` from inside a workspace package (for example `packages/opencode`). Root `bun test` is intentionally disabled.
+
+---
+
+## Troubleshooting
+
+### `LD_PRELOAD` / Bionic symbol or dynamic-loader errors
+Termux sets `LD_PRELOAD` to its Android Bionic shim (`libtermux-exec.so`), which breaks musl binaries. Ensure your `$PREFIX/bin/ghost` wrapper includes:
+```sh
+unset LD_PRELOAD
+```
+
+### Missing shared library (`libgcc_s.so.1`, `libstdc++.so.6`, `libc.musl-aarch64.so.1`)
+Make sure the wrapper passes `--library-path "$HOME/.ghost"` to the musl loader and that you extracted the full release tarball (not just the `ghost` binary):
+```sh
+exec "$HOME/.ghost/ld-musl-aarch64.so.1" --library-path "$HOME/.ghost" "$HOME/.ghost/ghost" "$@"
+```
+
+### TLS / SSL certificate verification errors
+On Android/Termux, musl binaries cannot automatically locate Android's certificate store. Install `ca-certificates` (`pkg install ca-certificates`) and ensure the wrapper exports:
+```sh
+export SSL_CERT_FILE="$PREFIX/etc/tls/cert.pem"
+```
+
+### `Permission denied` when running `ghost`
+Ensure executable bits are set on the binary, loader, and wrapper:
+```bash
+chmod +x "$HOME/.ghost/ghost" "$HOME/.ghost/ld-musl-aarch64.so.1" "$PREFIX/bin/ghost"
+```
+
+### Compaction keeps using my main model instead of NVIDIA
+- Verify `NVIDIA_API_KEY` is exported in your shell or present as an uncommented line in `~/.zshrc` or `~/.bashrc`.
+- Ensure `GHOST_COMPACT_MODEL` is not set to `main`, `off`, or `none`.
+- Check stderr for `[compaction] override ... failed (...)` messages—if the free endpoint returns an error, rate limit (`429`), or empty summary, Ghost intentionally falls back to your main model.
+
+### Compaction triggers more or less often than expected
+Defaults changed from `24000 / 32000` to `48000 / 64000` in commit `6d1981a4ad`. Override `GHOST_COMPACT_AT` and `GHOST_MAX_CONTEXT` explicitly if you want a tighter or wider window.
+
+---
+
+## Roadmap
+
+See [ROADMAP.md](ROADMAP.md) for completed work, in-progress items, planned improvements, and items under consideration.
+
+---
+
+## Contributing
+
+Contributions of all sizes are welcome—bug fixes, Termux/Android improvements, docs, tests, provider fixes, and benchmarks. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+
+---
+
+## Security
+
+Ghost does **not** sandbox tool execution. See [SECURITY.md](SECURITY.md) for the threat model, server authentication, API key handling, MCP trust boundaries, and how to report vulnerabilities responsibly.
+
+---
+
+## License and attribution
+
+- Original work: Copyright (c) 2025 opencode — MIT License.
+- Modifications: Copyright (c) 2026 GHOST 👻 — MIT License.
+- Full license text: [LICENSE](LICENSE).
+- Ghost is an independent fork and is not affiliated with or endorsed by the OpenCode project or its authors.
+- The OpenCode name, logo, and domains are not used as Ghost branding. Intentional upstream compatibility identifiers (such as `packages/opencode`, legacy `opencode.json`/`OPENCODE_*` loading, and certain package names) are kept only for technical compatibility.

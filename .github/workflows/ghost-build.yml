@@ -1,46 +1,95 @@
-name: ghost-build
+name: ghost-ci
+
 on:
+  push:
+    branches:
+      - ghost-rebrand
+  pull_request:
+    branches:
+      - ghost-rebrand
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
-  build:
+  checks:
+    name: Lint, Typecheck & Targeted Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
-      - name: Read bun version
-        id: bunver
-        run: echo "v=$(node -p "(require('./package.json').packageManager||'bun@latest').split('@')[1]")" >> "$GITHUB_OUTPUT"
-
-      - uses: oven-sh/setup-bun@v2
+      - name: Setup Bun and install dependencies
+        uses: ./.github/actions/setup-bun
         with:
-          bun-version: ${{ steps.bunver.outputs.v }}
+          install-flags: "--frozen-lockfile"
 
-      - name: Install
-        run: bun install
+      - name: Lint (non-blocking)
+        continue-on-error: true
+        run: bun run lint
 
-      - name: Typecheck (non-blocking)
+      - name: Typecheck packages/opencode (non-blocking)
         continue-on-error: true
         working-directory: packages/opencode
         run: bun run typecheck 2>&1 | tee "$GITHUB_WORKSPACE/typecheck.log"
+
+      - name: Targeted Ghost session & truncation tests
+        working-directory: packages/opencode
+        run: bun test test/session/compaction.test.ts test/tool/truncation.test.ts
+
+      - name: Upload typecheck log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: typecheck-log
+          path: typecheck.log
+          if-no-files-found: ignore
+
+  build-termux-arm64:
+    name: Build Termux ARM64 Binary
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/ghost-rebrand')
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+        with:
+          install-flags: "--frozen-lockfile"
 
       - name: Build ghost (linux arm64 musl)
         working-directory: packages/opencode
         run: |
           bun run script/build.ts --target=linux-arm64-musl --skip-embed-web-ui
-          ls -la dist/*/bin
+          ls -la dist/opencode-linux-arm64-musl/bin
 
-      - name: Upload binary
-        uses: actions/upload-artifact@v4
+      - name: Package self-contained Termux ARM64 tarball
+        run: |
+          sh script/package-termux-arm64.sh \
+            --binary packages/opencode/dist/opencode-linux-arm64-musl/bin/ghost \
+            --out-dir dist/termux
+          (cd dist/termux && sha256sum -c ghost-termux-arm64.tar.gz.sha256)
+
+      - name: Attest build provenance (GitHub Artifact Attestations)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          name: ghost-linux-arm64-musl
-          path: packages/opencode/dist/opencode-linux-arm64-musl/bin/ghost
+          subject-path: dist/termux/ghost-termux-arm64.tar.gz
+
+      - name: Upload Termux ARM64 release artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ghost-termux-arm64
+          path: |
+            dist/termux/ghost-termux-arm64.tar.gz
+            dist/termux/ghost-termux-arm64.tar.gz.sha256
           if-no-files-found: error
-
-      - name: Upload typecheck log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: typecheck-log
-          path: typecheck.log
-          if-no-files-found: ignore

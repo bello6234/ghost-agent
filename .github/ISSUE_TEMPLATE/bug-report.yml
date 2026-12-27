@@ -1,28 +1,50 @@
 name: Bug report
-description: Report an issue that should be fixed (avoid pasting giant AI generated summaries or your issue may be closed/ignored)
+description: Report a crash, regression, or unexpected behavior in Ghost
+labels: ["bug"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please keep descriptions concise and redact any API keys, tokens, or private paths/logs.
+
   - type: textarea
     id: description
     attributes:
       label: Description
-      description: Describe the bug you encountered
-      placeholder: What happened?
+      description: What happened, and what did you expect to happen?
+      placeholder: Briefly describe the bug and expected behavior.
     validations:
       required: true
 
   - type: input
-    id: plugins
+    id: version
     attributes:
-      label: Plugins
-      description: What plugins are you using?
+      label: Ghost version / release tag
+      description: Output of `ghost --version` or commit SHA if built from source
+      placeholder: e.g., v0.1.2-termux or 6d1981a4ad
     validations:
-      required: false
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Android / Termux (ARM64)
+        - Linux (ARM64)
+        - Linux (x64)
+        - macOS
+        - Windows
+        - Other
+    validations:
+      required: true
 
   - type: input
-    id: opencode-version
+    id: provider-model
     attributes:
-      label: OpenCode version
-      description: What version of OpenCode are you using?
+      label: Provider and model
+      description: Model ID and compaction override (if used). Do not paste API keys.
+      placeholder: "e.g., deepseek/deepseek-flash (compaction: default NVIDIA)"
     validations:
       required: false
 
@@ -30,37 +52,27 @@ body:
     id: reproduce
     attributes:
       label: Steps to reproduce
-      description: How can we reproduce this issue?
+      description: Minimal steps to trigger the issue
       placeholder: |
-        1.
-        2.
-        3.
+        1. Run ...
+        2. Execute ...
+        3. Observe ...
     validations:
-      required: false
+      required: true
 
   - type: textarea
-    id: screenshot-or-link
+    id: logs
     attributes:
-      label: Screenshot and/or share link
-      description: Run `/share` to get a share link, or attach a screenshot
-      placeholder: Paste link or drag and drop screenshot here
+      label: Logs / screenshots / error output
+      description: Paste relevant stderr or attach screenshots (redact secrets and API keys)
     validations:
       required: false
 
   - type: input
-    id: os
+    id: environment
     attributes:
-      label: Operating System
-      description: what OS are you using?
-      placeholder: e.g., macOS 26.0.1, Ubuntu 22.04, Windows 11
-    validations:
-      required: false
-
-  - type: input
-    id: terminal
-    attributes:
-      label: Terminal
-      description: what terminal are you using?
-      placeholder: e.g., iTerm2, Ghostty, Alacritty, Windows Terminal
+      label: Extra environment details
+      description: Android version, Termux version, relevant `GHOST_*` env vars, or plugins
+      placeholder: e.g., Android 14, Termux 0.118.1, GHOST_COMPACT_AT=48000
     validations:
       required: false
